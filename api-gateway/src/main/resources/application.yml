@@ -6,41 +6,52 @@ spring:
     name: api-gateway
   cloud:
     gateway:
-      server:
-        mvc:
-          routes:
-            - id: identity-service-auth
-              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
-              predicates:
-                - Path=/api/auth/**
-            - id: identity-service-users
-              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
-              predicates:
-                - Path=/api/users/**
-            - id: product-service
-              uri: ${PRODUCT_SERVICE_URL:http://localhost:8082}
-              predicates:
-                - Path=/api/products/**, /api/seller/products/**
-            - id: cart-service
-              uri: ${CART_SERVICE_URL:http://localhost:8084}
-              predicates:
-                - Path=/api/cart/**
-            - id: order-service
-              uri: ${ORDER_SERVICE_URL:http://localhost:8085}
-              predicates:
-                - Path=/api/orders/**, /api/seller/orders/**, /api/seller/fulfillments/**
-            - id: inventory-service
-              uri: ${INVENTORY_SERVICE_URL:http://localhost:8086}
-              predicates:
-                - Path=/api/inventory/**
-            - id: payment-service
-              uri: ${PAYMENT_SERVICE_URL:http://localhost:8087}
-              predicates:
-                - Path=/api/payments/**
-            - id: notification-service
-              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
-              predicates:
-                - Path=/api/notifications/**
+      mvc:
+        routes:
+          - id: identity-service-auth
+            uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+            predicates:
+              - Path=/api/auth/**
+          - id: identity-service-users
+            uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+            predicates:
+              - Path=/api/users/**
+          - id: product-service-public
+            uri: ${PRODUCT_SERVICE_URL:http://localhost:8082}
+            predicates:
+              - Path=/api/products/**
+          - id: product-service-seller
+            uri: ${PRODUCT_SERVICE_URL:http://localhost:8082}
+            predicates:
+              - Path=/api/seller/products/**
+          - id: cart-service
+            uri: ${CART_SERVICE_URL:http://localhost:8084}
+            predicates:
+              - Path=/api/cart/**
+          - id: order-service-orders
+            uri: ${ORDER_SERVICE_URL:http://localhost:8085}
+            predicates:
+              - Path=/api/orders/**
+          - id: order-service-seller-orders
+            uri: ${ORDER_SERVICE_URL:http://localhost:8085}
+            predicates:
+              - Path=/api/seller/orders/**
+          - id: order-service-seller-fulfillments
+            uri: ${ORDER_SERVICE_URL:http://localhost:8085}
+            predicates:
+              - Path=/api/seller/fulfillments/**
+          - id: inventory-service
+            uri: ${INVENTORY_SERVICE_URL:http://localhost:8086}
+            predicates:
+              - Path=/api/inventory/**
+          - id: payment-service
+            uri: ${PAYMENT_SERVICE_URL:http://localhost:8087}
+            predicates:
+              - Path=/api/payments/**
+          - id: notification-service
+            uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+            predicates:
+              - Path=/api/notifications/**
 
 jwt:
   secret: ${JWT_SECRET:dGhpc2lzYXZlcnlzZWNyZXRrZXlmb3Jqd3RzaWduaW5nMTIzNDU2Nzg5MDEyMzQ1Njc4OTA=}
