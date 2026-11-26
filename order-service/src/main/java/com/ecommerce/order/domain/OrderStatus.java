@@ -13,5 +13,6 @@ public enum OrderStatus {
     CANCELLED,
     REFUND_PENDING,
     REFUNDED,
-    FAILED
+    FAILED,
+    REJECTED
 }

@@ -39,6 +39,10 @@ public class OrderStatusHistoryEntity {
         this.createdAt = Instant.now();
     }
 
+    public OrderStatusHistoryEntity(OrderEntity order, String fromStatus, String toStatus, String reason) {
+        this(UUID.randomUUID(), order, fromStatus, toStatus, reason);
+    }
+
     @PrePersist
     protected void onCreate() {
         if (id == null) {
