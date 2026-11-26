@@ -1,0 +1,112 @@
+package com.ecommerce.product.service;
+
+import com.ecommerce.product.domain.CategoryEntity;
+import com.ecommerce.product.domain.ProductEntity;
+import com.ecommerce.product.domain.ProductStatus;
+import com.ecommerce.product.repository.CategoryRepository;
+import com.ecommerce.product.repository.ProductRepository;
+import com.ecommerce.product.web.dto.CreateProductRequest;
+import com.ecommerce.product.web.dto.ProductResponse;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class ProductService {
+
+    private final ProductRepository productRepository;
+    private final CategoryRepository categoryRepository;
+
+    public ProductService(ProductRepository productRepository, CategoryRepository categoryRepository) {
+        this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
+    }
+
+    @Transactional
+    public ProductResponse createProduct(UUID sellerId, CreateProductRequest request) {
+        CategoryEntity category = categoryRepository.findById(request.getCategoryId())
+                .orElseThrow(() -> new IllegalArgumentException("Category not found"));
+
+        ProductEntity product = new ProductEntity(
+                UUID.randomUUID(),
+                sellerId,
+                category,
+                request.getName().trim(),
+                request.getDescription(),
+                request.getPrice(),
+                ProductStatus.ACTIVE
+        );
+
+        return ProductResponse.fromEntity(productRepository.save(product));
+    }
+
+    @Transactional
+    @CacheEvict(value = "products", key = "#productId")
+    public ProductResponse updateProduct(UUID sellerId, UUID productId, CreateProductRequest request) {
+        ProductEntity product = productRepository.findById(productId)
+                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+
+        if (!product.getSellerId().equals(sellerId)) {
+            throw new IllegalStateException("Only the owning seller can update this product");
+        }
+
+        CategoryEntity category = categoryRepository.findById(request.getCategoryId())
+                .orElseThrow(() -> new IllegalArgumentException("Category not found"));
+
+        product.setCategory(category);
+        product.setName(request.getName().trim());
+        product.setDescription(request.getDescription());
+        product.setPrice(request.getPrice());
+
+        return ProductResponse.fromEntity(productRepository.save(product));
+    }
+
+    @Transactional
+    @CacheEvict(value = "products", key = "#productId")
+    public void deleteProduct(UUID sellerId, UUID productId) {
+        ProductEntity product = productRepository.findById(productId)
+                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+
+        if (!product.getSellerId().equals(sellerId)) {
+            throw new IllegalStateException("Only the owning seller can delete this product");
+        }
+
+        product.setStatus(ProductStatus.ARCHIVED);
+        productRepository.save(product);
+    }
+
+    @Transactional(readOnly = true)
+    @Cacheable(value = "products", key = "#productId", unless = "#result == null")
+    public ProductResponse getProductById(UUID productId) {
+        return productRepository.findById(productId)
+                .filter(p -> p.getStatus() == ProductStatus.ACTIVE)
+                .map(ProductResponse::fromEntity)
+                .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductResponse> listActiveProducts(Pageable pageable) {
+        return productRepository.findByStatus(ProductStatus.ACTIVE, pageable)
+                .map(ProductResponse::fromEntity);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductResponse> listProductsByCategory(UUID categoryId, Pageable pageable) {
+        return productRepository.findByCategoryIdAndStatus(categoryId, ProductStatus.ACTIVE, pageable)
+                .map(ProductResponse::fromEntity);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductResponse> listSellerProducts(UUID sellerId) {
+        return productRepository.findBySellerId(sellerId)
+                .stream()
+                .map(ProductResponse::fromEntity)
+                .toList();
+    }
+}
