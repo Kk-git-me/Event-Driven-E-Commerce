@@ -30,8 +30,10 @@ spring:
     redis:
       time-to-live: 600000
 
-# AWS S3 Configuration (Real S3 integration)
+# AWS S3 Configuration
 aws:
   s3:
     bucket: ${AWS_S3_BUCKET:ecommerce-product-images-local}
-    region: ${AWS_REGION:us-east-1}
+    region: ${AWS_REGION:${AWS_DEFAULT_REGION:us-east-1}}
+    endpoint: ${AWS_ENDPOINT_URL:}
+    path-style-access-enabled: ${AWS_S3_PATH_STYLE_ACCESS_ENABLED:true}

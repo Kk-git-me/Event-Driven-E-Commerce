@@ -96,5 +96,20 @@ The application uses the standard AWS SDK v2 `DefaultCredentialsProvider`:
 3. IAM Instance Profile / ECS Task Role in production.
 
 For local development:
-- Supply valid AWS credentials in `infra/docker/.env` or export them in your shell.
+- Supply AWS credentials in `infra/docker/.env` or export them in your shell.
 - Never commit actual AWS credentials or secrets to Git.
+
+---
+
+## 4. Custom Endpoint Overrides (Local Development)
+
+The AWS SDK v2 configuration supports custom endpoint overrides via `AWS_ENDPOINT_URL` and `AWS_S3_PATH_STYLE_ACCESS_ENABLED`:
+
+```bash
+export AWS_ACCESS_KEY_ID=test
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_DEFAULT_REGION=us-east-1
+export AWS_ENDPOINT_URL=http://localhost:4566
+```
+
+When `AWS_ENDPOINT_URL` is configured, `S3Config` sets `endpointOverride(URI)` and path-style access. When unset, it routes directly to standard Amazon S3.
