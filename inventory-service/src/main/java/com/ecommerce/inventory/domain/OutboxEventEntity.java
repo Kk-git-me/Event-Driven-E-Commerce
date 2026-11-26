@@ -1,6 +1,8 @@
 package com.ecommerce.inventory.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -20,6 +22,7 @@ public class OutboxEventEntity {
     @Column(name = "type", nullable = false)
     private String type;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "payload", nullable = false, columnDefinition = "jsonb")
     private String payload;
 

@@ -1,6 +1,8 @@
 package com.ecommerce.order.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -18,6 +20,7 @@ public class OrderSagaEntity {
     @Column(name = "current_state", nullable = false, length = 50)
     private String currentState;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private String payload;
 

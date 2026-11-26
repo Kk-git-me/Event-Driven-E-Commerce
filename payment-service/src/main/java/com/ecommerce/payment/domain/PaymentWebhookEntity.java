@@ -1,6 +1,8 @@
 package com.ecommerce.payment.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -17,6 +19,7 @@ public class PaymentWebhookEntity {
     @Column(name = "signature", nullable = false)
     private String signature;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "payload", nullable = false, columnDefinition = "jsonb")
     private String payload;
 
