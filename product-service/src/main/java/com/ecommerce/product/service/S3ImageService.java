@@ -36,7 +36,7 @@ public class S3ImageService {
     private final ProductRepository productRepository;
     private final ProductImageRepository imageRepository;
 
-    @Value("${aws.s3.bucket-name}")
+    @Value("${aws.s3.bucket-name:${aws.s3.bucket:${AWS_S3_BUCKET:ecommerce-product-images-local}}}")
     private String bucketName;
 
     @Value("${aws.s3.upload-url-expiration-minutes:15}")

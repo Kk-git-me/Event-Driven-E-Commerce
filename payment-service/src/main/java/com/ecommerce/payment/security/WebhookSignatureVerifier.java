@@ -19,7 +19,7 @@ public class WebhookSignatureVerifier {
 
     private final String webhookSecret;
 
-    public WebhookSignatureVerifier(@Value("${payment.webhook.secret}") String webhookSecret) {
+    public WebhookSignatureVerifier(@Value("${payment.webhook.secret:local-sandbox-webhook-secret-key-32chars}") String webhookSecret) {
         this.webhookSecret = webhookSecret;
     }
 
