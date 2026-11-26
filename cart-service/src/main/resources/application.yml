@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: cart-service
+  threads:
+    virtual:
+      enabled: true
   data:
     redis:
       host: ${REDIS_HOST:localhost}

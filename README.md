@@ -16,6 +16,7 @@ A production-oriented, event-driven e-commerce platform built with **Java 25**, 
 | **Debezium** | 2.7.3.Final | PostgreSQL Connector with Outbox Event Router SMT |
 | **Redis** | 7.4-alpine | Ephemeral Cart Storage (7-day TTL) & caching |
 | **Amazon S3** | AWS SDK for Java v2 (`2.30.30`) | Direct browser pre-signed PUT URLs (Real S3, no emulators) |
+| **Concurrency / Runtime** | Java 21+ Project Loom Virtual Threads | Enabled across all 8 microservices via `spring.threads.virtual.enabled: true` |
 | **Password Hashing** | BouncyCastle 1.80 | Argon2id password hashing |
 | **Token Auth** | JJWT 0.12.6 | Short-lived JWT access tokens & rotating SHA-256 refresh tokens |
 | **Migrations** | Flyway 10.21.0 | Database migrations per microservice |
@@ -67,6 +68,12 @@ All consumers implement:
 - Bounded retries with exponential backoff (`DefaultErrorHandler`).
 - Dead Letter Queue routing (`*.DLT`) for permanent failures.
 
+### 3.7 High-Throughput Imperative Concurrency via Virtual Threads (Loom)
+All 8 microservices run with Java Project Loom Virtual Threads enabled (`spring.threads.virtual.enabled: true`):
+- **Lightweight Threads**: Embedded Tomcat dispatches every incoming HTTP connection to a lightweight virtual thread (`Executors.newVirtualThreadPerTaskExecutor()`).
+- **Blocking I/O Efficiency**: PostgreSQL JDBC queries, Redis operations, and outbound HTTP calls automatically yield the underlying OS carrier thread while blocking, maximizing CPU utilization.
+- **Imperative Simplicity**: Preserves straightforward, synchronous Spring MVC, Spring Data JPA, and standard debugging/stack traces without reactive WebFlux complexity.
+
 ---
 
 ## 4. Documentation Index
@@ -84,6 +91,7 @@ All consumers implement:
   - [ADR 005: Inventory Concurrency Control & Deadlocks](docs/adr/005-inventory-concurrency-control.md)
   - [ADR 006: Direct-to-Amazon S3 Pre-signed URLs](docs/adr/006-real-amazon-s3-presigned-urls.md)
   - [ADR 007: Spring Cloud Gateway Server MVC](docs/adr/007-spring-cloud-gateway-mvc.md)
+  - [ADR 008: Java Project Loom Virtual Threads](docs/adr/008-virtual-threads-project-loom.md)
 
 ---
 
@@ -95,10 +103,16 @@ docker compose -f infra/docker/docker-compose.yml up -d
 docker compose -f infra/docker/docker-compose.yml ps
 ```
 
-### Run Full E2E & Infrastructure Verification Suite
+### Run Infrastructure Acceptance Checks
 ```bash
 chmod +x scripts/e2e-smoke-test.sh
 ./scripts/e2e-smoke-test.sh
+```
+
+### Run Live End-to-End API Test Suite
+```bash
+chmod +x scripts/e2e-api-test.sh
+./scripts/e2e-api-test.sh
 ```
 
 ### Run Multi-Module Maven Tests

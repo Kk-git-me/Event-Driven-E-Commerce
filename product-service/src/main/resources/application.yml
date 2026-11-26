@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: product-service
+  threads:
+    virtual:
+      enabled: true
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/product_db}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}

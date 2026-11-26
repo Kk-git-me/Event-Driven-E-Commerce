@@ -102,3 +102,14 @@ Buyer             Order Service             Inventory Service        Payment Ser
 ### Compensation Flow
 - **Inventory Rejected**: Order transitions to `REJECTED`, saga transitions to `FAILED`. No payment requested.
 - **Payment Failed**: Order transitions to `CANCELLED`, saga transitions to `COMPENSATING`. Order Service emits `InventoryReleaseRequestedEvent`. Inventory Service consumes the event and atomically releases reserved stock back to available stock.
+
+## 6. High-Throughput Imperative Concurrency via Virtual Threads (Loom)
+
+In alignment with the mandate to use Spring MVC, Spring Data JPA, and imperative Spring Kafka (no WebFlux), all 8 microservices enable Java Project Loom Virtual Threads:
+```yaml
+spring:
+  threads:
+    virtual:
+      enabled: true
+```
+This configures Tomcat and Spring Task Execution to run on lightweight virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`). Blocking operations on database I/O, Redis, and HTTP calls automatically yield the underlying carrier OS thread, achieving reactive-level concurrency and resource efficiency while retaining simple synchronous imperative code.
