@@ -1,0 +1,76 @@
+package com.ecommerce.inventory.consumer;
+
+import com.ecommerce.events.OrderCreatedEvent;
+import com.ecommerce.inventory.domain.ProcessedEventEntity;
+import com.ecommerce.inventory.repository.ProcessedEventRepository;
+import com.ecommerce.inventory.service.InventoryService;
+import com.ecommerce.inventory.web.dto.ReservationItemRequest;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+@Component
+public class OrderCreatedEventListener {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderCreatedEventListener.class);
+    private static final String HANDLER_NAME = "OrderCreatedReservationHandler";
+
+    private final InventoryService inventoryService;
+    private final ProcessedEventRepository processedEventRepository;
+    private final ObjectMapper objectMapper;
+
+    public OrderCreatedEventListener(InventoryService inventoryService,
+                                     ProcessedEventRepository processedEventRepository,
+                                     ObjectMapper objectMapper) {
+        this.inventoryService = inventoryService;
+        this.processedEventRepository = processedEventRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    @KafkaListener(topics = "${KAFKA_ORDER_TOPIC:commerce.outbox.order}", groupId = "inventory-service-group")
+    @Transactional
+    public void onOrderCreated(String payloadJson, Acknowledgment ack) {
+        try {
+            OrderCreatedEvent event = objectMapper.readValue(payloadJson, OrderCreatedEvent.class);
+            UUID eventId = event.eventId();
+
+            // At-least-once Deduplication Check via processed_events table
+            if (processedEventRepository.existsById(eventId)) {
+                log.info("Event {} has already been processed by {}, skipping (idempotent)", eventId, HANDLER_NAME);
+                if (ack != null) ack.acknowledge();
+                return;
+            }
+
+            log.info("Processing OrderCreatedEvent for orderId: {}, items count: {}", event.orderId(), event.items().size());
+
+            List<ReservationItemRequest> reservationItems = event.items().stream()
+                    .map(item -> new ReservationItemRequest(item.productId(), item.quantity()))
+                    .toList();
+
+            inventoryService.reserveInventory(
+                    event.orderId(),
+                    event.correlationId(),
+                    event.eventId(),
+                    reservationItems
+            );
+
+            // Mark event as processed in the same database transaction
+            processedEventRepository.save(new ProcessedEventEntity(eventId, HANDLER_NAME, Instant.now()));
+
+            if (ack != null) {
+                ack.acknowledge();
+            }
+        } catch (Exception e) {
+            log.error("Failed to process OrderCreated event message: {}", payloadJson, e);
+            throw new RuntimeException("Error processing OrderCreatedEvent, triggering retry/DLQ", e);
+        }
+    }
+}
