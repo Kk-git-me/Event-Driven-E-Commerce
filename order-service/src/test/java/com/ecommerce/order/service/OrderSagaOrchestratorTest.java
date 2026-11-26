@@ -43,11 +43,13 @@ class OrderSagaOrchestratorTest {
     void setUp() {
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.findAndRegisterModules();
+        OrderTrackingStreamService streamService = new OrderTrackingStreamService();
         orchestrator = new OrderSagaOrchestrator(
                 orderRepository,
                 sagaRepository,
                 statusHistoryRepository,
                 outboxRepository,
+                streamService,
                 objectMapper
         );
 

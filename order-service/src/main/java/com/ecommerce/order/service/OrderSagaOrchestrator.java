@@ -27,17 +27,20 @@ public class OrderSagaOrchestrator {
     private final OrderSagaRepository sagaRepository;
     private final OrderStatusHistoryRepository statusHistoryRepository;
     private final OutboxEventRepository outboxRepository;
+    private final OrderTrackingStreamService streamService;
     private final ObjectMapper objectMapper;
 
     public OrderSagaOrchestrator(OrderRepository orderRepository,
                                  OrderSagaRepository sagaRepository,
                                  OrderStatusHistoryRepository statusHistoryRepository,
                                  OutboxEventRepository outboxRepository,
+                                 OrderTrackingStreamService streamService,
                                  ObjectMapper objectMapper) {
         this.orderRepository = orderRepository;
         this.sagaRepository = sagaRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.outboxRepository = outboxRepository;
+        this.streamService = streamService;
         this.objectMapper = objectMapper;
     }
 
