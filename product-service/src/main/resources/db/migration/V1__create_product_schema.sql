@@ -3,7 +3,7 @@
 -- Tables: categories, products, product_images
 -- ==============================================================================
 
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
     id          UUID PRIMARY KEY,
     name        VARCHAR(100) NOT NULL,
     slug        VARCHAR(100) NOT NULL,
@@ -13,9 +13,9 @@ CREATE TABLE categories (
     CONSTRAINT uk_categories_slug UNIQUE (slug)
 );
 
-CREATE INDEX idx_categories_slug ON categories (slug);
+CREATE INDEX IF NOT EXISTS idx_categories_slug ON categories (slug);
 
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS products (
     id          UUID PRIMARY KEY,
     seller_id   UUID NOT NULL,
     category_id UUID NOT NULL,
@@ -30,11 +30,11 @@ CREATE TABLE products (
     CONSTRAINT chk_products_status CHECK (status IN ('ACTIVE', 'DRAFT', 'ARCHIVED'))
 );
 
-CREATE INDEX idx_products_seller ON products (seller_id);
-CREATE INDEX idx_products_category ON products (category_id);
-CREATE INDEX idx_products_status ON products (status);
+CREATE INDEX IF NOT EXISTS idx_products_seller ON products (seller_id);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id);
+CREATE INDEX IF NOT EXISTS idx_products_status ON products (status);
 
-CREATE TABLE product_images (
+CREATE TABLE IF NOT EXISTS product_images (
     id              UUID PRIMARY KEY,
     product_id      UUID NOT NULL,
     s3_key          VARCHAR(500) NOT NULL,
@@ -45,4 +45,4 @@ CREATE TABLE product_images (
     CONSTRAINT uk_product_images_key UNIQUE (s3_key)
 );
 
-CREATE INDEX idx_product_images_product ON product_images (product_id);
+CREATE INDEX IF NOT EXISTS idx_product_images_product ON product_images (product_id);

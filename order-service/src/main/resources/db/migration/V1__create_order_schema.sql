@@ -4,7 +4,7 @@
 --         order_sagas, order_status_history, outbox_events, processed_events
 -- ==============================================================================
 
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     id              UUID PRIMARY KEY,
     buyer_id        UUID NOT NULL,
     total_amount    NUMERIC(12, 2) NOT NULL,
@@ -16,10 +16,10 @@ CREATE TABLE orders (
     CONSTRAINT chk_orders_total CHECK (total_amount >= 0)
 );
 
-CREATE INDEX idx_orders_buyer ON orders (buyer_id);
-CREATE INDEX idx_orders_status ON orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders (buyer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
 
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     id              UUID PRIMARY KEY,
     order_id        UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     seller_id       UUID NOT NULL,
@@ -30,10 +30,10 @@ CREATE TABLE order_items (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_order_items_order ON order_items (order_id);
-CREATE INDEX idx_order_items_seller ON order_items (seller_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_seller ON order_items (seller_id);
 
-CREATE TABLE seller_fulfillments (
+CREATE TABLE IF NOT EXISTS seller_fulfillments (
     id              UUID PRIMARY KEY,
     order_id        UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     seller_id       UUID NOT NULL,
@@ -42,17 +42,17 @@ CREATE TABLE seller_fulfillments (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_fulfillments_seller ON seller_fulfillments (seller_id);
-CREATE INDEX idx_fulfillments_order ON seller_fulfillments (order_id);
+CREATE INDEX IF NOT EXISTS idx_fulfillments_seller ON seller_fulfillments (seller_id);
+CREATE INDEX IF NOT EXISTS idx_fulfillments_order ON seller_fulfillments (order_id);
 
-CREATE TABLE fulfillment_items (
+CREATE TABLE IF NOT EXISTS fulfillment_items (
     id              UUID PRIMARY KEY,
     fulfillment_id  UUID NOT NULL REFERENCES seller_fulfillments(id) ON DELETE CASCADE,
     order_item_id   UUID NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
     quantity        INT NOT NULL CHECK (quantity > 0)
 );
 
-CREATE TABLE order_sagas (
+CREATE TABLE IF NOT EXISTS order_sagas (
     id              UUID PRIMARY KEY,
     order_id        UUID NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
     current_state   VARCHAR(50) NOT NULL,
@@ -61,7 +61,7 @@ CREATE TABLE order_sagas (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE order_status_history (
+CREATE TABLE IF NOT EXISTS order_status_history (
     id          UUID PRIMARY KEY,
     order_id    UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     from_status VARCHAR(30),
@@ -70,10 +70,10 @@ CREATE TABLE order_status_history (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_order_history_order ON order_status_history (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history (order_id);
 
 -- Canonical Outbox Events Table
-CREATE TABLE outbox_events (
+CREATE TABLE IF NOT EXISTS outbox_events (
     id              UUID PRIMARY KEY,
     aggregatetype   VARCHAR(255) NOT NULL,
     aggregateid     VARCHAR(255) NOT NULL,
@@ -85,7 +85,7 @@ CREATE TABLE outbox_events (
 ALTER TABLE outbox_events REPLICA IDENTITY FULL;
 
 -- Consumer Deduplication Table
-CREATE TABLE processed_events (
+CREATE TABLE IF NOT EXISTS processed_events (
     id              UUID PRIMARY KEY,
     event_id        VARCHAR(255) NOT NULL UNIQUE,
     processed_at    TIMESTAMPTZ NOT NULL DEFAULT now()

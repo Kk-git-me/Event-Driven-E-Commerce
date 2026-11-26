@@ -3,7 +3,7 @@
 -- Tables: users, user_credentials, oauth_accounts, refresh_tokens
 -- ==============================================================================
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id          UUID PRIMARY KEY,
     username    VARCHAR(50) NOT NULL,
     name        VARCHAR(100) NOT NULL,
@@ -17,10 +17,10 @@ CREATE TABLE users (
     CONSTRAINT chk_users_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'DEACTIVATED'))
 );
 
-CREATE INDEX idx_users_username ON users (username);
-CREATE INDEX idx_users_email ON users (email);
+CREATE INDEX IF NOT EXISTS idx_users_username ON users (username);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
 
-CREATE TABLE user_credentials (
+CREATE TABLE IF NOT EXISTS user_credentials (
     id              UUID PRIMARY KEY,
     user_id         UUID NOT NULL,
     password_hash   VARCHAR(255) NOT NULL,
@@ -31,7 +31,7 @@ CREATE TABLE user_credentials (
     CONSTRAINT uk_user_credentials_user UNIQUE (user_id)
 );
 
-CREATE TABLE oauth_accounts (
+CREATE TABLE IF NOT EXISTS oauth_accounts (
     id                  UUID PRIMARY KEY,
     user_id             UUID NOT NULL,
     provider            VARCHAR(50) NOT NULL,
@@ -42,9 +42,9 @@ CREATE TABLE oauth_accounts (
     CONSTRAINT uk_oauth_provider_user UNIQUE (provider, provider_user_id)
 );
 
-CREATE INDEX idx_oauth_provider_user ON oauth_accounts (provider, provider_user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_provider_user ON oauth_accounts (provider, provider_user_id);
 
-CREATE TABLE refresh_tokens (
+CREATE TABLE IF NOT EXISTS refresh_tokens (
     id          UUID PRIMARY KEY,
     user_id     UUID NOT NULL,
     token_hash  VARCHAR(64) NOT NULL,
@@ -55,5 +55,5 @@ CREATE TABLE refresh_tokens (
     CONSTRAINT uk_refresh_tokens_hash UNIQUE (token_hash)
 );
 
-CREATE INDEX idx_refresh_tokens_hash ON refresh_tokens (token_hash);
-CREATE INDEX idx_refresh_tokens_user ON refresh_tokens (user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens (token_hash);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens (user_id);
