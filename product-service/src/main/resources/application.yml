@@ -1,5 +1,5 @@
 server:
-  port: 8082
+  port: ${PORT:8082}
 
 spring:
   application:
@@ -15,9 +15,11 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
   flyway:
     enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
     locations: classpath:db/migration
   data:
     redis:
@@ -28,9 +30,8 @@ spring:
     redis:
       time-to-live: 600000
 
-# Amazon S3 Configuration
+# AWS S3 Configuration (Real S3 integration)
 aws:
   s3:
+    bucket: ${AWS_S3_BUCKET:ecommerce-product-images-local}
     region: ${AWS_REGION:us-east-1}
-    bucket-name: ${AWS_S3_BUCKET:ecommerce-dev-product-images}
-    upload-url-expiration-minutes: 15
