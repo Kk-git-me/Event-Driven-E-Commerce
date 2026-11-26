@@ -1,0 +1,17 @@
+package com.ecommerce.order.domain;
+
+public enum OrderStatus {
+    PENDING,
+    INVENTORY_RESERVED,
+    PAYMENT_PENDING,
+    CONFIRMED,
+    PROCESSING,
+    PARTIALLY_SHIPPED,
+    SHIPPED,
+    DELIVERED,
+    CANCELLATION_PENDING,
+    CANCELLED,
+    REFUND_PENDING,
+    REFUNDED,
+    FAILED
+}
