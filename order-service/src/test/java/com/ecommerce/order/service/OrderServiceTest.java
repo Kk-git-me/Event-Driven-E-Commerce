@@ -6,7 +6,8 @@ import com.ecommerce.order.domain.OutboxEventEntity;
 import com.ecommerce.order.repository.*;
 import com.ecommerce.order.web.dto.CreateOrderRequest;
 import com.ecommerce.order.web.dto.OrderResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,8 +46,7 @@ class OrderServiceTest {
 
     @BeforeEach
     void setUp() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        ObjectMapper objectMapper = JsonMapper.builder().build();
         orderService = new OrderService(
                 orderRepository,
                 orderItemRepository,

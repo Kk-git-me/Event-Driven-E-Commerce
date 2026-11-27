@@ -4,7 +4,8 @@ import com.ecommerce.events.OrderCreatedEvent;
 import com.ecommerce.inventory.domain.ProcessedEventEntity;
 import com.ecommerce.inventory.repository.ProcessedEventRepository;
 import com.ecommerce.inventory.service.InventoryService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,8 +37,7 @@ class OrderCreatedEventListenerTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        objectMapper = JsonMapper.builder().build();
         listener = new OrderCreatedEventListener(inventoryService, processedEventRepository, objectMapper);
     }
 

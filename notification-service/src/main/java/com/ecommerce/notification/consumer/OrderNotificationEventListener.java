@@ -7,8 +7,8 @@ import com.ecommerce.notification.domain.NotificationChannel;
 import com.ecommerce.notification.domain.ProcessedEventEntity;
 import com.ecommerce.notification.repository.ProcessedEventRepository;
 import com.ecommerce.notification.service.NotificationService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -43,8 +43,8 @@ public class OrderNotificationEventListener {
     public void onEvent(String messagePayload, Acknowledgment ack) {
         try {
             JsonNode root = objectMapper.readTree(messagePayload);
-            String eventType = root.has("eventType") ? root.get("eventType").asText() : "";
-            UUID eventId = root.has("eventId") ? UUID.fromString(root.get("eventId").asText()) : UUID.randomUUID();
+            String eventType = root.has("eventType") ? root.get("eventType").asString() : "";
+            UUID eventId = root.has("eventId") ? UUID.fromString(root.get("eventId").asString()) : UUID.randomUUID();
 
             if (processedEventRepository.existsById(eventId)) {
                 log.info("Event {} already processed by notification listener, skipping (idempotent)", eventId);

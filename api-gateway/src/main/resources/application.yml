@@ -9,8 +9,9 @@ spring:
       enabled: true
   cloud:
     gateway:
-      mvc:
-        routes:
+      server:
+        webmvc:
+          routes:
           - id: identity-service-auth
             uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
             predicates:

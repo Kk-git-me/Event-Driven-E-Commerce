@@ -3,7 +3,8 @@ package com.ecommerce.order.service;
 import com.ecommerce.events.*;
 import com.ecommerce.order.domain.*;
 import com.ecommerce.order.repository.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,8 +42,7 @@ class OrderSagaOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        ObjectMapper objectMapper = JsonMapper.builder().build();
         OrderTrackingStreamService streamService = new OrderTrackingStreamService();
         orchestrator = new OrderSagaOrchestrator(
                 orderRepository,

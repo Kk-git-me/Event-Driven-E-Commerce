@@ -10,9 +10,9 @@ import com.ecommerce.payment.repository.PaymentAttemptRepository;
 import com.ecommerce.payment.repository.PaymentRefundRepository;
 import com.ecommerce.payment.repository.PaymentWebhookRepository;
 import com.ecommerce.payment.security.WebhookSignatureVerifier;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -153,7 +153,7 @@ public class PaymentServiceImpl implements PaymentService {
             log.info("Webhook event {} already received and processed (idempotent)", webhookEventId);
             try {
                 JsonNode root = objectMapper.readTree(payloadJson);
-                UUID orderId = UUID.fromString(root.get("orderId").asText());
+                UUID orderId = UUID.fromString(root.get("orderId").asString());
                 return attemptRepository.findByOrderId(orderId)
                         .orElseThrow(() -> new NoSuchElementException("Payment attempt not found for order: " + orderId));
             } catch (Exception e) {
@@ -175,9 +175,9 @@ public class PaymentServiceImpl implements PaymentService {
         // 4. Parse payload and update payment attempt
         try {
             JsonNode root = objectMapper.readTree(payloadJson);
-            UUID orderId = UUID.fromString(root.get("orderId").asText());
-            String eventType = root.get("eventType").asText(); // "PAYMENT_SUCCESS" or "PAYMENT_FAILED"
-            String providerPaymentId = root.has("providerPaymentId") ? root.get("providerPaymentId").asText() : null;
+            UUID orderId = UUID.fromString(root.get("orderId").asString());
+            String eventType = root.get("eventType").asString(); // "PAYMENT_SUCCESS" or "PAYMENT_FAILED"
+            String providerPaymentId = root.has("providerPaymentId") ? root.get("providerPaymentId").asString() : null;
 
             PaymentAttemptEntity attempt = attemptRepository.findByOrderId(orderId)
                     .orElseThrow(() -> new NoSuchElementException("Payment attempt not found for order: " + orderId));
@@ -313,7 +313,7 @@ public class PaymentServiceImpl implements PaymentService {
                     Instant.now()
             );
             outboxRepository.save(outbox);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox event: " + event.eventType(), e);
         }
     }

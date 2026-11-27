@@ -8,7 +8,8 @@ import com.ecommerce.inventory.repository.*;
 import com.ecommerce.inventory.web.dto.AdjustStockRequest;
 import com.ecommerce.inventory.web.dto.InventoryResponse;
 import com.ecommerce.inventory.web.dto.ReservationItemRequest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,8 +43,7 @@ class InventoryServiceTest {
 
     @BeforeEach
     void setUp() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        ObjectMapper objectMapper = JsonMapper.builder().build();
         inventoryService = new InventoryServiceImpl(
                 inventoryRepository,
                 reservationRepository,

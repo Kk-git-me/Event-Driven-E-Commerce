@@ -10,8 +10,8 @@ import com.ecommerce.inventory.repository.*;
 import com.ecommerce.inventory.web.dto.AdjustStockRequest;
 import com.ecommerce.inventory.web.dto.InventoryResponse;
 import com.ecommerce.inventory.web.dto.ReservationItemRequest;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -254,7 +254,7 @@ public class InventoryServiceImpl implements InventoryService {
                     Instant.now()
             );
             outboxRepository.save(outbox);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox event: " + event.eventType(), e);
         }
     }

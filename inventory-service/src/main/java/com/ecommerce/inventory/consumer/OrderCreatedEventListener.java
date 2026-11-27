@@ -5,7 +5,7 @@ import com.ecommerce.inventory.domain.ProcessedEventEntity;
 import com.ecommerce.inventory.repository.ProcessedEventRepository;
 import com.ecommerce.inventory.service.InventoryService;
 import com.ecommerce.inventory.web.dto.ReservationItemRequest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;

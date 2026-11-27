@@ -43,14 +43,19 @@ fi
 echo -e "${GREEN}✓ Seller registered! ID: ${SELLER_ID}${NC}"
 
 # 2. Create Category
-echo -e "\n${YELLOW}Step 2: Creating a product category...${NC}"
+CAT_NAME="Electronics_$(date +%s)"
+echo -e "\n${YELLOW}Step 2: Creating a product category (${CAT_NAME})...${NC}"
 CAT_RES=$(curl -s -X POST "${PRODUCT_URL}/api/products/categories" \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "Electronics",
-    "description": "Smart devices and electronics"
-  }')
-CATEGORY_ID=$(echo "${CAT_RES}" | grep -o '"id":"[^"]*' | cut -d'"' -f4)
+  -d "{
+    \"name\": \"${CAT_NAME}\",
+    \"description\": \"Smart devices and electronics\"
+  }")
+CATEGORY_ID=$(echo "${CAT_RES}" | grep -o '"id":"[^"]*' | head -n1 | cut -d'"' -f4)
+if [ -z "${CATEGORY_ID}" ]; then
+  echo "Failed to create category: ${CAT_RES}"
+  exit 1
+fi
 echo -e "${GREEN}✓ Category created! ID: ${CATEGORY_ID}${NC}"
 
 # 3. Create Product as Seller
@@ -65,7 +70,11 @@ PROD_RES=$(curl -s -X POST "${PRODUCT_URL}/api/seller/products" \
     \"description\": \"Wireless headphones with active noise cancellation\",
     \"price\": 149.99
   }")
-PRODUCT_ID=$(echo "${PROD_RES}" | grep -o '"id":"[^"]*' | cut -d'"' -f4)
+PRODUCT_ID=$(echo "${PROD_RES}" | grep -o '"id":"[^"]*' | head -n1 | cut -d'"' -f4)
+if [ -z "${PRODUCT_ID}" ]; then
+  echo "Failed to create product: ${PROD_RES}"
+  exit 1
+fi
 echo -e "${GREEN}✓ Product created! ID: ${PRODUCT_ID} ($149.99)${NC}"
 
 # 4. Stock Inventory
@@ -125,8 +134,12 @@ ORDER_RES=$(curl -s -X POST "${ORDER_URL}/api/orders" \
     ]
   }")
 
-ORDER_ID=$(echo "${ORDER_RES}" | grep -o '"orderId":"[^"]*' | cut -d'"' -f4)
-INITIAL_STATUS=$(echo "${ORDER_RES}" | grep -o '"status":"[^"]*' | cut -d'"' -f4)
+ORDER_ID=$(echo "${ORDER_RES}" | grep -o '"id":"[^"]*' | head -n1 | cut -d'"' -f4)
+INITIAL_STATUS=$(echo "${ORDER_RES}" | grep -o '"status":"[^"]*' | head -n1 | cut -d'"' -f4)
+if [ -z "${ORDER_ID}" ]; then
+  echo "Failed to create order: ${ORDER_RES}"
+  exit 1
+fi
 echo -e "${GREEN}✓ Order created! Order ID: ${ORDER_ID}, Status: ${INITIAL_STATUS}${NC}"
 
 # 8. Check Order Saga Progress (CDC -> Kafka -> Saga Transitions)

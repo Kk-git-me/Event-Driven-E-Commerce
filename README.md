@@ -1,6 +1,6 @@
 # Event-Driven E-Commerce Platform
 
-A production-oriented, event-driven e-commerce platform built with **Java 25**, **Spring Boot 3.4.3**, **Spring Cloud 2024.0.0**, **PostgreSQL 17**, **Apache Kafka 3.9 (KRaft)**, and **PostgreSQL CDC with Debezium 2.7.3**.
+A production-oriented, event-driven e-commerce platform built with **Java 25**, **Spring Boot 4.2.0**, **Spring Cloud 2026.0.0**, **PostgreSQL 17**, **Apache Kafka 3.9 (KRaft)**, and **PostgreSQL CDC with Debezium 2.7.3**.
 
 ---
 
@@ -8,9 +8,9 @@ A production-oriented, event-driven e-commerce platform built with **Java 25**, 
 
 | Component | Pinned Version | Note |
 | :--- | :--- | :--- |
-| **Java** | OpenJDK 25.0.5.1 LTS | Compiling bytecode target 21 for Spring Framework 6.2 compatibility |
-| **Spring Boot** | 3.4.3 | Spring MVC (Imperative Servlet model, no WebFlux) |
-| **Spring Cloud** | 2024.0.0 | Spring Cloud Gateway Server MVC |
+| **Java** | OpenJDK 25.0.5.1 LTS | Native Java 25 bytecode (`release 25`) with Spring Framework 7.1.0 |
+| **Spring Boot** | 4.2.0 | Spring MVC (Imperative Servlet model, Jackson 3, Hibernate 7.4, no WebFlux) |
+| **Spring Cloud** | 2026.0.0 | Spring Cloud Gateway Server WebMVC (`5.1.0`) |
 | **PostgreSQL** | 17-alpine | Configured with `wal_level=logical` for CDC logical replication |
 | **Apache Kafka** | 3.9.0 | KRaft mode (No ZooKeeper) |
 | **Debezium** | 2.7.3.Final | PostgreSQL Connector with Outbox Event Router SMT |
@@ -19,7 +19,7 @@ A production-oriented, event-driven e-commerce platform built with **Java 25**, 
 | **Concurrency / Runtime** | Java 21+ Project Loom Virtual Threads | Enabled across all 8 microservices via `spring.threads.virtual.enabled: true` |
 | **Password Hashing** | BouncyCastle 1.80 | Argon2id password hashing |
 | **Token Auth** | JJWT 0.12.6 | Short-lived JWT access tokens & rotating SHA-256 refresh tokens |
-| **Migrations** | Flyway 10.21.0 | Database migrations per microservice |
+| **Migrations** | Flyway 12.11.0 | Database migrations per microservice (`spring-boot-starter-flyway`) |
 
 ---
 

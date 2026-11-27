@@ -6,7 +6,7 @@
 Traditional Spring Cloud Gateway is reactive and built on Project Reactor / Netty / WebFlux.
 
 ## Decision
-Use `org.springframework.cloud:spring-cloud-starter-gateway-mvc` (Spring Cloud Gateway Server MVC), which runs on Spring MVC, Tomcat, and imperative Servlet architecture.
+Use `org.springframework.cloud:spring-cloud-starter-gateway-server-webmvc` (Spring Cloud Gateway Server WebMVC 5.1.0 in Spring Cloud 2026.0.0), configured under `spring.cloud.gateway.server.webmvc.routes`, which runs on Spring MVC, Tomcat 11, and imperative Servlet architecture.
 
 ## Consequences
 - 100% compliance with the Spring MVC imperative architecture mandate.

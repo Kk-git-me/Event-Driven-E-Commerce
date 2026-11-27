@@ -35,7 +35,6 @@ public class InventoryEntity {
         this.productId = productId;
         this.availableQuantity = availableQuantity;
         this.reservedQuantity = reservedQuantity;
-        this.version = 0L;
         this.updatedAt = updatedAt;
     }
 

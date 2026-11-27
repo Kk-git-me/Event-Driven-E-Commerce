@@ -2,7 +2,7 @@
 
 ## 1. High-Level System Overview
 
-The platform is built as an event-driven microservices architecture using Java 25, Spring Boot 3.4.3, Spring Cloud Gateway Server MVC, Apache Kafka (KRaft mode), PostgreSQL with Debezium CDC (Transactional Outbox pattern), Redis, and Amazon S3.
+The platform is built as an event-driven microservices architecture using Java 25, Spring Boot 4.2.0, Spring Cloud Gateway Server WebMVC, Apache Kafka (KRaft mode), PostgreSQL with Debezium CDC (Transactional Outbox pattern), Redis, and Amazon S3.
 
 ```
                       +-------------------+

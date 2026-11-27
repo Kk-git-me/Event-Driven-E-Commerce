@@ -3,8 +3,8 @@ package com.ecommerce.order.service;
 import com.ecommerce.events.*;
 import com.ecommerce.order.domain.*;
 import com.ecommerce.order.repository.*;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -227,7 +227,7 @@ public class OrderSagaOrchestrator {
                     payloadJson
             );
             outboxRepository.save(outbox);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox event: " + event.eventType(), e);
         }
     }

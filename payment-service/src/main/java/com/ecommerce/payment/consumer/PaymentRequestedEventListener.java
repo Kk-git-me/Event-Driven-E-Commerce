@@ -4,7 +4,7 @@ import com.ecommerce.events.PaymentRequestedEvent;
 import com.ecommerce.payment.domain.ProcessedEventEntity;
 import com.ecommerce.payment.repository.ProcessedEventRepository;
 import com.ecommerce.payment.service.PaymentService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;

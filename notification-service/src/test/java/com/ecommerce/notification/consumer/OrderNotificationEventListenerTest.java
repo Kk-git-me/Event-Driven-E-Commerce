@@ -5,7 +5,8 @@ import com.ecommerce.notification.domain.NotificationChannel;
 import com.ecommerce.notification.domain.ProcessedEventEntity;
 import com.ecommerce.notification.repository.ProcessedEventRepository;
 import com.ecommerce.notification.service.NotificationService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,8 +36,7 @@ class OrderNotificationEventListenerTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        objectMapper = JsonMapper.builder().build();
         listener = new OrderNotificationEventListener(notificationService, processedEventRepository, objectMapper);
     }
 

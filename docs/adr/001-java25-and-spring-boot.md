@@ -1,11 +1,11 @@
-# ADR 001: Java 25 Toolchain with Java 21 Bytecode Target
+# ADR 001: Java 25 Toolchain and Spring Boot 4.2.0 Compatibility
 
 ## Context
-The project mission specifies building on OpenJDK 25 LTS with stable Spring Boot 3.4.3. During component scanning on Java 25 runtime, Spring Framework 6.2.3 ASM ClassReader threw `IllegalArgumentException: Unsupported class file major version 69` when parsing class bytecode compiled targeting version 69.
+The project mission specifies building on OpenJDK 25 LTS with a stable Spring Boot release that officially supports Java 25. Originally on Spring Boot 3.4.3 (Spring Framework 6.2.3), bytecode compilation had to target Java 21 (`release 21`) because Spring Framework 6.2.3 ASM ClassReader did not support Java 25 classfile major version 69.
 
 ## Decision
-Run the build and container runtimes on OpenJDK 25 LTS (`25.0.5.1+2-LTS`), while setting `<maven.compiler.release>21</maven.compiler.release>`.
+Upgrade to **Spring Boot 4.2.0** (Spring Framework 7.1.0) and **Spring Cloud 2026.0.0** on OpenJDK 25 LTS (`25.0.5.1+2-LTS`), compiling natively with `<maven.compiler.release>25</maven.compiler.release>`.
 
 ## Consequences
-- Produces Java 21 bytecode (version 65), which Spring Framework 6.2.3 ASM parser can analyze seamlessly.
-- Allows taking advantage of Java 25 runtime optimizations, Garbage Collector improvements, and modern JVM tooling while maintaining 100% framework stability.
+- Native Java 25 bytecode (major version 69) is parsed seamlessly by Spring Framework 7.1.0.
+- Aligns with Spring Boot 4's Jackson 3 (`tools.jackson.*`), Hibernate 7.4, Flyway 12.11, and Tomcat 11 stack while keeping the imperative Spring MVC architecture.

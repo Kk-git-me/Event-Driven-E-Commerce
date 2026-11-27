@@ -10,7 +10,8 @@ import com.ecommerce.payment.repository.PaymentAttemptRepository;
 import com.ecommerce.payment.repository.PaymentRefundRepository;
 import com.ecommerce.payment.repository.PaymentWebhookRepository;
 import com.ecommerce.payment.security.WebhookSignatureVerifier;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,8 +50,7 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         signatureVerifier = new WebhookSignatureVerifier("test-secret-key-for-hmac-sha256-32chars");
-        objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules();
+        objectMapper = JsonMapper.builder().build();
         paymentService = new PaymentServiceImpl(
                 attemptRepository,
                 webhookRepository,
