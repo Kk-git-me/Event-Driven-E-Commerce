@@ -10,14 +10,24 @@ until curl -s "${CONNECT_URL}/connectors" > /dev/null; do
     sleep 2
 done
 
-echo "Registering / updating order-outbox-connector..."
-curl -i -X PUT \
-  -H "Accept:application/json" \
-  -H "Content-Type:application/json" \
-  "${CONNECT_URL}/connectors/order-outbox-connector/config" \
-  -d "$(jq '.config' "${SCRIPT_DIR}/order-outbox-connector.json")"
+CONNECTORS=(
+    "order-outbox-connector"
+    "inventory-outbox-connector"
+    "payment-outbox-connector"
+)
 
-echo ""
-echo "Verifying connector status..."
+for name in "${CONNECTORS[@]}"; do
+    echo "Registering / updating ${name}..."
+    curl -sS -i -X PUT \
+      -H "Accept:application/json" \
+      -H "Content-Type:application/json" \
+      "${CONNECT_URL}/connectors/${name}/config" \
+      -d "$(jq '.config' "${SCRIPT_DIR}/${name}.json")"
+    echo ""
+done
+
+echo "Verifying connector statuses..."
 sleep 2
-curl -s "${CONNECT_URL}/connectors/order-outbox-connector/status" | jq .
+for name in "${CONNECTORS[@]}"; do
+    curl -sS "${CONNECT_URL}/connectors/${name}/status" | jq .
+done

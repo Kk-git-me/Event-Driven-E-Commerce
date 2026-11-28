@@ -43,8 +43,15 @@ public class OrderNotificationEventListener {
     public void onEvent(String messagePayload, Acknowledgment ack) {
         try {
             JsonNode root = objectMapper.readTree(messagePayload);
-            String eventType = root.has("eventType") ? root.get("eventType").asString() : "";
-            UUID eventId = root.has("eventId") ? UUID.fromString(root.get("eventId").asString()) : UUID.randomUUID();
+            if (root.isString()) {
+                root = objectMapper.readTree(root.asString());
+            }
+            if (!root.hasNonNull("eventType") || !root.hasNonNull("eventId")) {
+                if (ack != null) ack.acknowledge();
+                return;
+            }
+            String eventType = root.get("eventType").asString();
+            UUID eventId = UUID.fromString(root.get("eventId").asString());
 
             if (processedEventRepository.existsById(eventId)) {
                 log.info("Event {} already processed by notification listener, skipping (idempotent)", eventId);

@@ -100,6 +100,16 @@ public class OrderService {
                     entry.getKey(),
                     FulfillmentStatus.PENDING
             );
+            List<FulfillmentItemEntity> fulfillmentItems = new ArrayList<>();
+            for (OrderItemEntity orderItem : entry.getValue()) {
+                fulfillmentItems.add(new FulfillmentItemEntity(
+                        UUID.randomUUID(),
+                        fulfillment,
+                        orderItem,
+                        orderItem.getQuantity()
+                ));
+            }
+            fulfillment.setItems(fulfillmentItems);
             fulfillments.add(fulfillmentRepository.save(fulfillment));
         }
         order.setFulfillments(fulfillments);

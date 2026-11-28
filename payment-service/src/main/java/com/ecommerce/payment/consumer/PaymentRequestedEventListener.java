@@ -4,6 +4,7 @@ import com.ecommerce.events.PaymentRequestedEvent;
 import com.ecommerce.payment.domain.ProcessedEventEntity;
 import com.ecommerce.payment.repository.ProcessedEventRepository;
 import com.ecommerce.payment.service.PaymentService;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,11 +34,19 @@ public class PaymentRequestedEventListener {
         this.objectMapper = objectMapper;
     }
 
-    @KafkaListener(topics = "${KAFKA_PAYMENT_REQUEST_TOPIC:commerce.payment.requests}", groupId = "payment-service-group")
+    @KafkaListener(topics = {
+            "${KAFKA_PAYMENT_REQUEST_TOPIC:commerce.payment.requests}",
+            "${KAFKA_PAYMENT_REQUEST_OUTBOX_TOPIC:commerce.outbox.payment-request}"
+    }, groupId = "payment-service-group")
     @Transactional
     public void onPaymentRequested(String payloadJson, Acknowledgment ack) {
         try {
-            PaymentRequestedEvent event = objectMapper.readValue(payloadJson, PaymentRequestedEvent.class);
+            JsonNode root = objectMapper.readTree(payloadJson);
+            if (root.isString()) {
+                root = objectMapper.readTree(root.asString());
+            }
+
+            PaymentRequestedEvent event = objectMapper.treeToValue(root, PaymentRequestedEvent.class);
             UUID eventId = event.eventId();
 
             if (processedEventRepository.existsById(eventId)) {

@@ -32,7 +32,14 @@ public class OrderSagaEventListener {
     public void onSagaEvent(String messagePayload, Acknowledgment ack) {
         try {
             JsonNode root = objectMapper.readTree(messagePayload);
-            String eventType = root.has("eventType") ? root.get("eventType").asString() : "";
+            if (root.isString()) {
+                root = objectMapper.readTree(root.asString());
+            }
+            if (!root.hasNonNull("eventType")) {
+                if (ack != null) ack.acknowledge();
+                return;
+            }
+            String eventType = root.get("eventType").asString();
 
             switch (eventType) {
                 case "InventoryReserved" -> {

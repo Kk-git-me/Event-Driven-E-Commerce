@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 public class ProductResponse implements Serializable {
 
@@ -39,10 +40,14 @@ public class ProductResponse implements Serializable {
         this.imageKeys = imageKeys;
         this.createdAt = createdAt;
     }
-
+    
     public static ProductResponse fromEntity(ProductEntity entity) {
+    	return fromEntity(entity, Function.identity());
+    }
+
+    public static ProductResponse fromEntity(ProductEntity entity, Function<String, String> urlSigner) {
         List<String> images = entity.getImages() != null
-                ? entity.getImages().stream().map(ProductImageEntity::getS3Key).toList()
+                ? entity.getImages().stream().map(url -> urlSigner.apply(url.getS3Key())).toList()
                 : List.of();
 
         return new ProductResponse(

@@ -1,10 +1,12 @@
 package com.ecommerce.inventory.consumer;
 
+import com.ecommerce.events.InventoryReleaseRequestedEvent;
 import com.ecommerce.events.OrderCreatedEvent;
 import com.ecommerce.inventory.domain.ProcessedEventEntity;
 import com.ecommerce.inventory.repository.ProcessedEventRepository;
 import com.ecommerce.inventory.service.InventoryService;
 import com.ecommerce.inventory.web.dto.ReservationItemRequest;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,8 +41,19 @@ public class OrderCreatedEventListener {
     @Transactional
     public void onOrderCreated(String payloadJson, Acknowledgment ack) {
         try {
-            OrderCreatedEvent event = objectMapper.readValue(payloadJson, OrderCreatedEvent.class);
-            UUID eventId = event.eventId();
+            JsonNode root = objectMapper.readTree(payloadJson);
+            if (root.isString()) {
+                root = objectMapper.readTree(root.asString());
+            }
+
+            if (!root.hasNonNull("eventId") || !root.hasNonNull("eventType")) {
+                log.debug("Ignoring non-domain message on commerce.outbox.order: {}", payloadJson);
+                if (ack != null) ack.acknowledge();
+                return;
+            }
+
+            String eventType = root.get("eventType").asString();
+            UUID eventId = UUID.fromString(root.get("eventId").asString());
 
             // At-least-once Deduplication Check via processed_events table
             if (processedEventRepository.existsById(eventId)) {
@@ -49,21 +62,34 @@ public class OrderCreatedEventListener {
                 return;
             }
 
-            log.info("Processing OrderCreatedEvent for orderId: {}, items count: {}", event.orderId(), event.items().size());
+            if ("OrderCreated".equals(eventType)) {
+                OrderCreatedEvent event = objectMapper.treeToValue(root, OrderCreatedEvent.class);
+                log.info("Processing OrderCreatedEvent for orderId: {}, items count: {}", event.orderId(), event.items().size());
 
-            List<ReservationItemRequest> reservationItems = event.items().stream()
-                    .map(item -> new ReservationItemRequest(item.productId(), item.quantity()))
-                    .toList();
+                List<ReservationItemRequest> reservationItems = event.items().stream()
+                        .map(item -> new ReservationItemRequest(item.productId(), item.quantity()))
+                        .toList();
 
-            inventoryService.reserveInventory(
-                    event.orderId(),
-                    event.correlationId(),
-                    event.eventId(),
-                    reservationItems
-            );
-
-            // Mark event as processed in the same database transaction
-            processedEventRepository.save(new ProcessedEventEntity(eventId, HANDLER_NAME, Instant.now()));
+                inventoryService.reserveInventory(
+                        event.orderId(),
+                        event.correlationId(),
+                        event.eventId(),
+                        reservationItems
+                );
+                processedEventRepository.save(new ProcessedEventEntity(eventId, HANDLER_NAME, Instant.now()));
+            } else if ("InventoryReleaseRequested".equals(eventType)) {
+                InventoryReleaseRequestedEvent event = objectMapper.treeToValue(root, InventoryReleaseRequestedEvent.class);
+                log.info("Processing InventoryReleaseRequestedEvent for orderId: {}", event.orderId());
+                inventoryService.releaseInventory(
+                        event.orderId(),
+                        event.correlationId(),
+                        event.eventId(),
+                        event.reason()
+                );
+                processedEventRepository.save(new ProcessedEventEntity(eventId, HANDLER_NAME, Instant.now()));
+            } else {
+                log.debug("Inventory service ignoring order topic eventType={}", eventType);
+            }
 
             if (ack != null) {
                 ack.acknowledge();

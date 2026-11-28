@@ -91,7 +91,8 @@ public class OrderSagaOrchestrator {
                 "USD",
                 "order-payment-" + orderId
         );
-        saveOutbox(paymentRequest, orderId.toString(), "Order");
+        saveOutbox(paymentRequest, orderId.toString(), "payment-request");
+        streamService.emitStatusUpdate(orderId, OrderStatus.INVENTORY_RESERVED, "Inventory reserved; payment requested");
     }
 
     /**
@@ -122,6 +123,7 @@ public class OrderSagaOrchestrator {
             saga.setCurrentState("FAILED");
             sagaRepository.save(saga);
         });
+        streamService.emitStatusUpdate(orderId, OrderStatus.REJECTED, "Order rejected: " + event.reason());
     }
 
     /**
@@ -167,7 +169,8 @@ public class OrderSagaOrchestrator {
                 order.getBuyerId(),
                 Instant.now()
         );
-        saveOutbox(confirmedEvent, orderId.toString(), "Order");
+        saveOutbox(confirmedEvent, orderId.toString(), "order");
+        streamService.emitStatusUpdate(orderId, OrderStatus.CONFIRMED, "Payment completed; order confirmed");
     }
 
     /**
@@ -213,7 +216,8 @@ public class OrderSagaOrchestrator {
                 orderId,
                 "Payment failed: " + event.failureReason()
         );
-        saveOutbox(releaseRequest, orderId.toString(), "Order");
+        saveOutbox(releaseRequest, orderId.toString(), "order");
+        streamService.emitStatusUpdate(orderId, OrderStatus.CANCELLED, "Order cancelled due to payment failure");
     }
 
     private void saveOutbox(DomainEvent event, String aggregateId, String aggregateType) {

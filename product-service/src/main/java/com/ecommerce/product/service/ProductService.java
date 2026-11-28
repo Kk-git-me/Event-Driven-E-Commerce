@@ -22,10 +22,12 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
+    private final S3ImageService s3ImageService;
 
-    public ProductService(ProductRepository productRepository, CategoryRepository categoryRepository) {
+    public ProductService(ProductRepository productRepository, CategoryRepository categoryRepository, S3ImageService s3ImageService) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
+        this.s3ImageService = s3ImageService;
     }
 
     @Transactional
@@ -86,14 +88,14 @@ public class ProductService {
     public ProductResponse getProductById(UUID productId) {
         return productRepository.findById(productId)
                 .filter(p -> p.getStatus() == ProductStatus.ACTIVE)
-                .map(ProductResponse::fromEntity)
+                .map(entity -> ProductResponse.fromEntity(entity,s3ImageService::generatePreSignedUrlForViewOrDownload))
                 .orElseThrow(() -> new IllegalArgumentException("Product not found"));
     }
 
     @Transactional(readOnly = true)
     public Page<ProductResponse> listActiveProducts(Pageable pageable) {
         return productRepository.findByStatus(ProductStatus.ACTIVE, pageable)
-                .map(ProductResponse::fromEntity);
+        		.map(entity -> ProductResponse.fromEntity(entity,s3ImageService::generatePreSignedUrlForViewOrDownload));
     }
 
     @Transactional(readOnly = true)

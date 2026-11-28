@@ -148,7 +148,7 @@ public class InventoryServiceImpl implements InventoryService {
                     "Insufficient inventory for product(s): " + failedProductIds,
                     failedProductIds
             );
-            saveOutbox(rejectedEvent, orderId.toString(), "Order");
+            saveOutbox(rejectedEvent, orderId.toString(), "inventory");
             log.warn("Inventory reservation failed for order {}: products {} unavailable", orderId, failedProductIds);
             return false;
         }
@@ -191,7 +191,7 @@ public class InventoryServiceImpl implements InventoryService {
                 reservationId,
                 reservedPayload
         );
-        saveOutbox(reservedEvent, orderId.toString(), "Order");
+        saveOutbox(reservedEvent, orderId.toString(), "inventory");
         log.info("Inventory successfully reserved for order {}, reservation {}", orderId, reservationId);
         return true;
     }
@@ -237,7 +237,7 @@ public class InventoryServiceImpl implements InventoryService {
                 orderId,
                 reservation.getId()
         );
-        saveOutbox(releasedEvent, orderId.toString(), "Order");
+        saveOutbox(releasedEvent, orderId.toString(), "inventory");
         log.info("Inventory released for order {}, reason: {}", orderId, reason);
         return true;
     }

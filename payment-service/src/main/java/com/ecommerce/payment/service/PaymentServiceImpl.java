@@ -104,7 +104,7 @@ public class PaymentServiceImpl implements PaymentService {
                     result.providerPaymentId(),
                     amount
             );
-            saveOutbox(completedEvent, orderId.toString(), "Order");
+            saveOutbox(completedEvent, orderId.toString(), "payment");
             log.info("Payment attempt {} succeeded for order {}", attemptId, orderId);
 
         } else if (result.status() == PaymentGatewayProvider.PaymentGatewayResult.Status.FAILED) {
@@ -125,7 +125,7 @@ public class PaymentServiceImpl implements PaymentService {
                     attemptId,
                     result.failureReason()
             );
-            saveOutbox(failedEvent, orderId.toString(), "Order");
+            saveOutbox(failedEvent, orderId.toString(), "payment");
             log.warn("Payment attempt {} failed for order {}: {}", attemptId, orderId, result.failureReason());
 
         } else {
@@ -202,7 +202,7 @@ public class PaymentServiceImpl implements PaymentService {
                         providerPaymentId,
                         attempt.getAmount()
                 );
-                saveOutbox(event, orderId.toString(), "Order");
+                saveOutbox(event, orderId.toString(), "payment");
             } else if ("PAYMENT_FAILED".equalsIgnoreCase(eventType) && attempt.getStatus() != PaymentStatus.FAILED) {
                 attempt.setStatus(PaymentStatus.FAILED);
                 attempt.setFailureReason("Webhook reported payment failure");
@@ -219,7 +219,7 @@ public class PaymentServiceImpl implements PaymentService {
                         attempt.getId(),
                         "Webhook reported payment failure"
                 );
-                saveOutbox(event, orderId.toString(), "Order");
+                saveOutbox(event, orderId.toString(), "payment");
             }
 
             return attemptRepository.save(attempt);
@@ -296,7 +296,7 @@ public class PaymentServiceImpl implements PaymentService {
                     attempt.getProviderPaymentId(),
                     attempt.getAmount()
             );
-            saveOutbox(event, attempt.getOrderId().toString(), "Order");
+            saveOutbox(event, attempt.getOrderId().toString(), "payment");
         }
         return attemptRepository.save(attempt);
     }
