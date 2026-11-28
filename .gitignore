@@ -40,3 +40,8 @@ redis_data/
 *.env.local
 *.log
 logs/
+
+AGENTS.md
+AGENTS2.md
+AGENTS3.md
+answers.md
