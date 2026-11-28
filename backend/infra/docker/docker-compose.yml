@@ -1,0 +1,225 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ecommerce-postgres
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "max_wal_senders=10"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ecommerce}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ecommerce}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: ecommerce-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: "4L622nShTUiT8YCdR3xkWw"
+    ports:
+      - "${KAFKA_EXTERNAL_PORT:-9094}:9094"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  kafka-connect:
+    image: debezium/connect:2.7.3.Final
+    container_name: ecommerce-kafka-connect
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: 1
+      CONFIG_STORAGE_TOPIC: my_connect_configs
+      OFFSET_STORAGE_TOPIC: my_connect_offsets
+      STATUS_STORAGE_TOPIC: my_connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+    ports:
+      - "${KAFKA_CONNECT_PORT:-8083}:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: ecommerce-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: ecommerce-kafka-ui
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium-connect
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
+    ports:
+      - "${KAFKA_UI_PORT:-8090}:8080"
+    depends_on:
+      - kafka
+      - kafka-connect
+    restart: unless-stopped
+
+  es-certs-init:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    container_name: ecommerce-es-certs-init
+    user: "0"
+    entrypoint: ["bash", "/opt/observability/init-certs.sh"]
+    volumes:
+      - es_certs:/usr/share/elasticsearch/config/certs
+      - ../observability/elasticsearch/init-certs.sh:/opt/observability/init-certs.sh:ro
+    restart: "no"
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    container_name: ecommerce-elasticsearch
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-local-dev-elastic-pass-change-in-prod-32}
+      - ES_JAVA_OPTS=-Xms768m -Xmx768m
+    ports:
+      - "127.0.0.1:${ELASTIC_PORT:-9200}:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+      - es_certs:/usr/share/elasticsearch/config/certs:ro
+      - ../observability/elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+    mem_limit: 1536m
+    depends_on:
+      es-certs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf --cacert /usr/share/elasticsearch/config/certs/ca/ca.crt -u elastic:${ELASTIC_PASSWORD:-local-dev-elastic-pass-change-in-prod-32} https://localhost:9200/_cluster/health | grep -Eq '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    restart: unless-stopped
+
+  es-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    container_name: ecommerce-es-setup
+    entrypoint: ["bash", "/opt/observability/setup-es.sh"]
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-local-dev-elastic-pass-change-in-prod-32}
+      - KIBANA_SYSTEM_PASSWORD=${KIBANA_SYSTEM_PASSWORD:-local-dev-kibana-pass-change-in-prod-32}
+      - FILEBEAT_WRITER_PASSWORD=${FILEBEAT_WRITER_PASSWORD:-local-dev-filebeat-pass-change-in-prod-32}
+      - LOGS_VIEWER_PASSWORD=${LOGS_VIEWER_PASSWORD:-local-dev-viewer-pass-change-in-prod-32}
+    volumes:
+      - es_certs:/usr/share/elasticsearch/config/certs:ro
+      - ../observability/elasticsearch/setup-es.sh:/opt/observability/setup-es.sh:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.4
+    container_name: ecommerce-kibana
+    environment:
+      - KIBANA_SYSTEM_PASSWORD=${KIBANA_SYSTEM_PASSWORD:-local-dev-kibana-pass-change-in-prod-32}
+      - KIBANA_SECURITY_ENCRYPTION_KEY=${KIBANA_SECURITY_ENCRYPTION_KEY:-local-dev-kibana-security-encryption-key-0001}
+      - KIBANA_ENCRYPTED_SAVED_OBJECTS_KEY=${KIBANA_ENCRYPTED_SAVED_OBJECTS_KEY:-local-dev-kibana-saved-objects-enc-key-0002}
+      - KIBANA_REPORTING_ENCRYPTION_KEY=${KIBANA_REPORTING_ENCRYPTION_KEY:-local-dev-kibana-reporting-enc-key-0003}
+    ports:
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    volumes:
+      - es_certs:/usr/share/kibana/config/certs:ro
+      - ../observability/kibana/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+    mem_limit: 1024m
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 25
+      start_period: 30s
+    restart: unless-stopped
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.17.4
+    container_name: ecommerce-filebeat
+    user: root
+    command: ["--strict.perms=false", "-e"]
+    environment:
+      - FILEBEAT_WRITER_USERNAME=filebeat_writer
+      - FILEBEAT_WRITER_PASSWORD=${FILEBEAT_WRITER_PASSWORD:-local-dev-filebeat-pass-change-in-prod-32}
+    ports:
+      - "127.0.0.1:${FILEBEAT_HTTP_PORT:-5066}:5066"
+    volumes:
+      - filebeat_data:/usr/share/filebeat/data
+      - es_certs:/usr/share/filebeat/certs:ro
+      - ../observability/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ${APP_LOGS_DIR:-../../logs}:/var/log/ecommerce:ro
+    mem_limit: 256m
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5066/stats >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  kafka_data:
+  redis_data:
+  elasticsearch_data:
+  es_certs:
+  filebeat_data:

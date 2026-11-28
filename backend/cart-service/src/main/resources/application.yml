@@ -1,0 +1,48 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: cart-service
+  threads:
+    virtual:
+      enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+cart:
+  ttl-days: 7
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+
+logging:
+  file:
+    name: ${LOG_DIR:logs}/cart-service.log
+  structured:
+    format:
+      console: ${LOG_CONSOLE_FORMAT:ecs}
+      file: ecs
+    ecs:
+      service:
+        name: cart-service
+        version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
+        environment: ${APP_ENV:local}
+  level:
+    root: INFO
+    com.ecommerce: ${APP_LOG_LEVEL:DEBUG}
+
+observability:
+  service-version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
+  environment: ${APP_ENV:local}
+  function-logging-enabled: ${FUNCTION_LOGGING_ENABLED:true}

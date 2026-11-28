@@ -1,0 +1,81 @@
+server:
+  port: ${PORT:8082}
+
+spring:
+  application:
+    name: product-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/product_db}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cache:
+    type: redis
+    redis:
+      time-to-live: 600000
+
+# AWS S3 Configuration
+aws:
+  s3:
+    bucket: ${AWS_S3_BUCKET:ecommerce-dev-product-images}
+    bucket-name: ${AWS_S3_BUCKET:ecommerce-dev-product-images}
+    region: ${AWS_REGION:${AWS_DEFAULT_REGION:us-east-1}}
+    endpoint: ${AWS_ENDPOINT_URL:http://localhost:4566}
+    path-style-access-enabled: ${AWS_S3_PATH_STYLE_ACCESS_ENABLED:true}
+    upload-url-expiration-minutes: 15
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+
+logging:
+  file:
+    name: ${LOG_DIR:logs}/product-service.log
+  structured:
+    format:
+      console: ${LOG_CONSOLE_FORMAT:ecs}
+      file: ecs
+    ecs:
+      service:
+        name: product-service
+        version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
+        environment: ${APP_ENV:local}
+  level:
+    root: INFO
+    com.ecommerce: ${APP_LOG_LEVEL:DEBUG}
+    org.hibernate.SQL: ${SQL_LOG_LEVEL:DEBUG}
+    org.hibernate.orm.jdbc.bind: OFF
+    org.flywaydb: INFO
+
+observability:
+  service-version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
+  environment: ${APP_ENV:local}
+  function-logging-enabled: ${FUNCTION_LOGGING_ENABLED:true}
+  sql-duration-logging-enabled: ${SQL_DURATION_LOGGING_ENABLED:true}
+  slow-sql-threshold-ms: ${SLOW_SQL_THRESHOLD_MS:200}

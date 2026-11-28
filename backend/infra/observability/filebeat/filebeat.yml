@@ -1,0 +1,47 @@
+filebeat.inputs:
+  - type: filestream
+    id: ecommerce-backend-logs
+    enabled: true
+    paths:
+      - /var/log/ecommerce/*.log
+      - /var/log/ecommerce/*/*.log
+    exclude_files:
+      - '\.gz$'
+      - 'filebeat.*'
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+          add_error_key: true
+          message_key: "message"
+
+filebeat.registry.path: /usr/share/filebeat/data/registry
+filebeat.registry.flush: 2s
+
+queue.mem:
+  events: 4096
+  flush.min_events: 256
+  flush.timeout: 1s
+
+http.enabled: true
+http.host: 0.0.0.0
+http.port: 5066
+
+logging.level: info
+logging.to_files: false
+
+setup.template.enabled: false
+setup.ilm.enabled: false
+
+output.elasticsearch:
+  hosts: ["https://elasticsearch:9200"]
+  username: "${FILEBEAT_WRITER_USERNAME:filebeat_writer}"
+  password: "${FILEBEAT_WRITER_PASSWORD}"
+  index: "logs-ecommerce-default"
+  bulk_max_size: 512
+  compression_level: 3
+  backoff.init: 1s
+  backoff.max: 30s
+  max_retries: -1
+  ssl:
+    certificate_authorities: ["/usr/share/filebeat/certs/ca/ca.crt"]

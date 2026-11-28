@@ -1,0 +1,5 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.ecommerce.observability.ObservabilityDefaultsEnvironmentPostProcessor
+
+org.springframework.boot.logging.structured.StructuredLoggingJsonMembersCustomizer=\
+com.ecommerce.observability.EcsJsonMembersCustomizer

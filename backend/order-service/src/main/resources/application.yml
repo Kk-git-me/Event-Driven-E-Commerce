@@ -1,0 +1,74 @@
+server:
+  port: ${PORT:8085}
+
+spring:
+  application:
+    name: order-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/order_db}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: order-service-saga-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: MANUAL_IMMEDIATE
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+
+logging:
+  file:
+    name: ${LOG_DIR:logs}/order-service.log
+  structured:
+    format:
+      console: ${LOG_CONSOLE_FORMAT:ecs}
+      file: ecs
+    ecs:
+      service:
+        name: order-service
+        version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
+        environment: ${APP_ENV:local}
+  level:
+    root: INFO
+    com.ecommerce: ${APP_LOG_LEVEL:DEBUG}
+    org.hibernate.SQL: ${SQL_LOG_LEVEL:DEBUG}
+    org.hibernate.orm.jdbc.bind: OFF
+    org.flywaydb: INFO
+
+observability:
+  service-version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
+  environment: ${APP_ENV:local}
+  function-logging-enabled: ${FUNCTION_LOGGING_ENABLED:true}
+  sql-duration-logging-enabled: ${SQL_DURATION_LOGGING_ENABLED:true}
+  slow-sql-threshold-ms: ${SLOW_SQL_THRESHOLD_MS:200}
