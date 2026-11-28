@@ -96,8 +96,12 @@ public class OrderCreatedEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            log.error("Failed to process OrderCreated event payloadLength={}",
-                    payloadJson != null ? payloadJson.length() : 0, e);
+            if (ObservabilityMdc.isLogPayloads()) {
+                log.error("Failed to process OrderCreated event payload={}", payloadJson, e);
+            } else {
+                log.error("Failed to process OrderCreated event payloadLength={}",
+                        payloadJson != null ? payloadJson.length() : 0, e);
+            }
             ObservabilityMdc.markExceptionLogged(e);
             throw new RuntimeException("Error processing OrderCreatedEvent, triggering retry/DLQ", e);
         }

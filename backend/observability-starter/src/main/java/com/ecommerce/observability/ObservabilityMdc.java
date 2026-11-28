@@ -4,6 +4,8 @@ import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import org.slf4j.MDC;
 
+import java.lang.reflect.Array;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -54,10 +56,33 @@ public final class ObservabilityMdc {
     private static final Pattern SAFE_TRACEPARENT_PATTERN =
             Pattern.compile("^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$");
 
-    private static final ThreadLocal<Set<Throwable>> LOGGED_EXCEPTIONS =
-            ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+    private static final int MAX_SUMMARY_LENGTH = 2000;
+
+    private static volatile boolean redactionEnabled = false;
+    private static volatile boolean logPayloads = true;
+    private static volatile boolean logHeaders = true;
+
+    private static final ScopedValue<Set<Throwable>> LOGGED_EXCEPTIONS = ScopedValue.newInstance();
 
     private ObservabilityMdc() {
+    }
+
+    public static void configureRuntimeFlags(boolean redaction, boolean payloads, boolean headers) {
+        redactionEnabled = redaction;
+        logPayloads = payloads;
+        logHeaders = headers;
+    }
+
+    public static boolean isRedactionEnabled() {
+        return redactionEnabled;
+    }
+
+    public static boolean isLogPayloads() {
+        return logPayloads;
+    }
+
+    public static boolean isLogHeaders() {
+        return logHeaders;
     }
 
     public static Scope withAction(String action) {
@@ -150,7 +175,10 @@ public final class ObservabilityMdc {
 
     public static String maskEmail(String email) {
         if (email == null || email.isBlank()) {
-            return "[redacted]";
+            return redactionEnabled ? "[redacted]" : "";
+        }
+        if (!redactionEnabled) {
+            return email;
         }
         int atIndex = email.indexOf('@');
         if (atIndex <= 1) {
@@ -159,8 +187,75 @@ public final class ObservabilityMdc {
         return email.substring(0, Math.min(2, atIndex)) + "***" + email.substring(atIndex);
     }
 
+    public static String summarizeArgs(Object[] args) {
+        if (args == null || args.length == 0) {
+            return "[]";
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(summarizeValue(args[i]));
+            if (sb.length() >= MAX_SUMMARY_LENGTH) {
+                return sb.substring(0, MAX_SUMMARY_LENGTH) + "...]";
+            }
+        }
+        return sb.append("]").toString();
+    }
+
+    public static String summarizeValue(Object value) {
+        if (value == null) {
+            return "null";
+        }
+        String className = value.getClass().getName();
+        if (className.startsWith("jakarta.servlet.")
+                || className.startsWith("org.springframework.web.servlet.")
+                || className.startsWith("java.io.InputStream")
+                || value instanceof byte[]) {
+            if (value instanceof byte[] bytes) {
+                return "<byte[" + bytes.length + "]>";
+            }
+            return "<" + value.getClass().getSimpleName() + ">";
+        }
+        String text;
+        if (value.getClass().isArray()) {
+            int len = Array.getLength(value);
+            Object[] items = new Object[Math.min(len, 20)];
+            for (int i = 0; i < items.length; i++) {
+                items[i] = Array.get(value, i);
+            }
+            text = Arrays.toString(items);
+        } else {
+            try {
+                text = String.valueOf(value);
+            } catch (Exception e) {
+                text = "<" + value.getClass().getSimpleName() + ">";
+            }
+        }
+        if (redactionEnabled) {
+            text = EcsJsonMembersCustomizer.redactString(text);
+        }
+        if (text.length() > MAX_SUMMARY_LENGTH) {
+            return text.substring(0, MAX_SUMMARY_LENGTH) + "...";
+        }
+        return text;
+    }
+
+    public static boolean hasExceptionScope() {
+        return LOGGED_EXCEPTIONS.isBound();
+    }
+
+    public static <R, X extends Throwable> R callWithExceptionScope(ScopedValue.CallableOp<? extends R, X> op) throws X {
+        if (LOGGED_EXCEPTIONS.isBound()) {
+            return op.call();
+        }
+        Set<Throwable> scopedSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        return ScopedValue.where(LOGGED_EXCEPTIONS, scopedSet).call(op);
+    }
+
     public static boolean isExceptionLogged(Throwable throwable) {
-        if (throwable == null) {
+        if (throwable == null || !LOGGED_EXCEPTIONS.isBound()) {
             return false;
         }
         Set<Throwable> set = LOGGED_EXCEPTIONS.get();
@@ -176,7 +271,7 @@ public final class ObservabilityMdc {
     }
 
     public static void markExceptionLogged(Throwable throwable) {
-        if (throwable == null) {
+        if (throwable == null || !LOGGED_EXCEPTIONS.isBound()) {
             return;
         }
         Set<Throwable> set = LOGGED_EXCEPTIONS.get();
@@ -186,10 +281,6 @@ public final class ObservabilityMdc {
             set.add(current);
             current = current.getCause();
         }
-    }
-
-    public static void clearLoggedExceptions() {
-        LOGGED_EXCEPTIONS.remove();
     }
 
     @FunctionalInterface

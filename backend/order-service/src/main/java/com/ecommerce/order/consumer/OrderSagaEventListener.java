@@ -66,8 +66,12 @@ public class OrderSagaEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            log.error("Failed to process saga event payload length={}",
-                    messagePayload != null ? messagePayload.length() : 0, e);
+            if (ObservabilityMdc.isLogPayloads()) {
+                log.error("Failed to process saga event payload={}", messagePayload, e);
+            } else {
+                log.error("Failed to process saga event payload length={}",
+                        messagePayload != null ? messagePayload.length() : 0, e);
+            }
             ObservabilityMdc.markExceptionLogged(e);
             throw new RuntimeException("Error processing saga event", e);
         }

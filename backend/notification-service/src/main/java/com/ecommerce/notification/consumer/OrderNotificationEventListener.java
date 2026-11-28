@@ -106,8 +106,12 @@ public class OrderNotificationEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            log.error("Error processing notification event payloadLength={}",
-                    messagePayload != null ? messagePayload.length() : 0, e);
+            if (ObservabilityMdc.isLogPayloads()) {
+                log.error("Error processing notification event payload={}", messagePayload, e);
+            } else {
+                log.error("Error processing notification event payloadLength={}",
+                        messagePayload != null ? messagePayload.length() : 0, e);
+            }
             ObservabilityMdc.markExceptionLogged(e);
             // Notice: notification failure must never crash or rollback orders!
             if (ack != null) {

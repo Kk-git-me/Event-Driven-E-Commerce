@@ -73,8 +73,12 @@ public class PaymentRequestedEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            log.error("Failed to process PaymentRequestedEvent payloadLength={}",
-                    payloadJson != null ? payloadJson.length() : 0, e);
+            if (ObservabilityMdc.isLogPayloads()) {
+                log.error("Failed to process PaymentRequestedEvent payload={}", payloadJson, e);
+            } else {
+                log.error("Failed to process PaymentRequestedEvent payloadLength={}",
+                        payloadJson != null ? payloadJson.length() : 0, e);
+            }
             ObservabilityMdc.markExceptionLogged(e);
             throw new RuntimeException("Error processing PaymentRequestedEvent", e);
         }

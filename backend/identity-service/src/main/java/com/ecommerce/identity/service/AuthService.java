@@ -135,7 +135,12 @@ public class AuthService {
                 ObservabilityMdc.EVENT_ACTION, "auth.login.succeeded",
                 ObservabilityMdc.USER_ID, user.getId().toString(),
                 ObservabilityMdc.USER_ROLE, "ROLE_" + user.getUserType().name()))) {
-            log.info("Login succeeded: userId={} userType={}", user.getId(), user.getUserType());
+            if (!ObservabilityMdc.isRedactionEnabled()) {
+                log.info("Login succeeded: userId={} username={} email={} userType={}",
+                        user.getId(), user.getUsername(), user.getEmail(), user.getUserType());
+            } else {
+                log.info("Login succeeded: userId={} userType={}", user.getId(), user.getUserType());
+            }
         }
 
         return createAuthResponse(user);

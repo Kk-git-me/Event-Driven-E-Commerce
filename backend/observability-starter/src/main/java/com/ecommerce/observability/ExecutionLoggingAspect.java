@@ -14,14 +14,20 @@ import java.util.Map;
 
 /**
  * Instruments application-owned controllers, services, repositories, and components
- * with DEBUG entry/exit logs, monotonic duration_ms, and single-boundary ERROR logging.
+ * with DEBUG entry/exit logs, monotonic duration_ms, and single-boundary ERROR logging
+ * using Java 25 ScopedValue frames (virtual-thread safe).
  */
 @Aspect
 @Order(Ordered.LOWEST_PRECEDENCE - 10)
 public class ExecutionLoggingAspect {
 
-    private static final ThreadLocal<Integer> CALL_DEPTH = ThreadLocal.withInitial(() -> 0);
-    private static final ThreadLocal<Integer> CONTROLLER_DEPTH = ThreadLocal.withInitial(() -> 0);
+    private record ExecutionFrame(int depth, int controllerDepth) {
+        ExecutionFrame next(boolean controller) {
+            return new ExecutionFrame(depth + 1, controller ? controllerDepth + 1 : controllerDepth);
+        }
+    }
+
+    private static final ScopedValue<ExecutionFrame> FRAME = ScopedValue.newInstance();
 
     private final ObservabilityProperties properties;
 
@@ -58,21 +64,31 @@ public class ExecutionLoggingAspect {
         }
 
         Class<?> targetClass = resolveTargetClass(joinPoint);
+        boolean isController = isControllerClass(targetClass);
+        ExecutionFrame current = FRAME.isBound() ? FRAME.get() : new ExecutionFrame(0, 0);
+        ExecutionFrame next = current.next(isController);
+
+        return ObservabilityMdc.callWithExceptionScope(() ->
+                ScopedValue.where(FRAME, next).call(() -> executeLogged(joinPoint, targetClass, next)));
+    }
+
+    private Object executeLogged(ProceedingJoinPoint joinPoint,
+                                 Class<?> targetClass,
+                                 ExecutionFrame frame) throws Throwable {
         Logger targetLog = LoggerFactory.getLogger(targetClass);
         String className = targetClass.getSimpleName();
         String methodName = joinPoint.getSignature().getName();
 
-        boolean isController = isControllerClass(targetClass);
-        int depth = CALL_DEPTH.get() + 1;
-        CALL_DEPTH.set(depth);
-        if (isController) {
-            CONTROLLER_DEPTH.set(CONTROLLER_DEPTH.get() + 1);
-        }
-
         long startNanos = System.nanoTime();
+        boolean logArgs = properties.isLogFunctionArguments();
         if (targetLog.isDebugEnabled()) {
             try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("function.enter")) {
-                targetLog.debug("Entering {}.{}", className, methodName);
+                if (logArgs) {
+                    targetLog.debug("Entering {}.{} args={}",
+                            className, methodName, ObservabilityMdc.summarizeArgs(joinPoint.getArgs()));
+                } else {
+                    targetLog.debug("Entering {}.{}", className, methodName);
+                }
             }
         }
 
@@ -80,13 +96,20 @@ public class ExecutionLoggingAspect {
             Object result = joinPoint.proceed();
             if (targetLog.isDebugEnabled()) {
                 try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withActionAndDuration("function.exit", startNanos)) {
-                    targetLog.debug("Exited {}.{} durationMs={}", className, methodName, ObservabilityMdc.formatElapsedMs(startNanos));
+                    if (logArgs) {
+                        targetLog.debug("Exited {}.{} durationMs={} result={}",
+                                className, methodName, ObservabilityMdc.formatElapsedMs(startNanos),
+                                ObservabilityMdc.summarizeValue(result));
+                    } else {
+                        targetLog.debug("Exited {}.{} durationMs={}",
+                                className, methodName, ObservabilityMdc.formatElapsedMs(startNanos));
+                    }
                 }
             }
             return result;
         } catch (Throwable ex) {
-            boolean insideControllerFlow = CONTROLLER_DEPTH.get() > 0;
-            if (depth == 1 && !insideControllerFlow && !ObservabilityMdc.isExceptionLogged(ex)) {
+            boolean insideControllerFlow = frame.controllerDepth() > 0;
+            if (frame.depth() == 1 && !insideControllerFlow && !ObservabilityMdc.isExceptionLogged(ex)) {
                 try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
                         ObservabilityMdc.EVENT_ACTION, "function.failed",
                         ObservabilityMdc.DURATION_MS, ObservabilityMdc.formatElapsedMs(startNanos)))) {
@@ -100,24 +123,6 @@ public class ExecutionLoggingAspect {
                 }
             }
             throw ex;
-        } finally {
-            if (isController) {
-                int remainingCtrl = CONTROLLER_DEPTH.get() - 1;
-                if (remainingCtrl <= 0) {
-                    CONTROLLER_DEPTH.remove();
-                } else {
-                    CONTROLLER_DEPTH.set(remainingCtrl);
-                }
-            }
-            int remaining = depth - 1;
-            if (remaining <= 0) {
-                CALL_DEPTH.remove();
-                if (org.slf4j.MDC.get(ObservabilityMdc.HTTP_METHOD) == null) {
-                    ObservabilityMdc.clearLoggedExceptions();
-                }
-            } else {
-                CALL_DEPTH.set(remaining);
-            }
         }
     }
 

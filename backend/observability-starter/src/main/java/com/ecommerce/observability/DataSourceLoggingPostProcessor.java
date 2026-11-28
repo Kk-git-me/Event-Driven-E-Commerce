@@ -15,9 +15,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Wraps application DataSource instances to record monotonic query execution duration,
@@ -88,21 +91,38 @@ public class DataSourceLoggingPostProcessor implements BeanPostProcessor {
     private <T extends Statement> T wrapStatement(T delegate, Class<T> iface, String dbSystem, String preparedSql) {
         final int[] batchCounter = new int[]{0};
         final String[] lastSql = new String[]{preparedSql};
+        final Map<Integer, String> currentParams = new TreeMap<>();
+        final List<Map<Integer, String>> batchParams = new ArrayList<>();
 
         Object proxy = Proxy.newProxyInstance(
-                iface.getClassLoader(),
+                DataSourceLoggingPostProcessor.class.getClassLoader(),
                 new Class<?>[]{iface},
                 (p, method, args) -> {
                     String name = method.getName();
+                    boolean captureBindings = environment.getProperty("observability.log-sql-with-bindings", Boolean.class, false);
+
+                    if ("clearParameters".equals(name)) {
+                        currentParams.clear();
+                        return invokeUnwrapped(delegate, method, args);
+                    }
+                    if (captureBindings && isParameterSetter(name, args)) {
+                        Integer idx = (Integer) args[0];
+                        currentParams.put(idx, formatBindArg(name, args));
+                        return invokeUnwrapped(delegate, method, args);
+                    }
                     if ("addBatch".equals(name)) {
                         batchCounter[0]++;
                         if (args != null && args.length > 0 && args[0] instanceof String s) {
                             lastSql[0] = s;
                         }
+                        if (captureBindings && batchParams.size() < 20) {
+                            batchParams.add(new TreeMap<>(currentParams));
+                        }
                         return invokeUnwrapped(delegate, method, args);
                     }
                     if ("clearBatch".equals(name)) {
                         batchCounter[0] = 0;
+                        batchParams.clear();
                         return invokeUnwrapped(delegate, method, args);
                     }
                     if (isExecuteMethod(name)) {
@@ -113,16 +133,18 @@ public class DataSourceLoggingPostProcessor implements BeanPostProcessor {
                         boolean isBatch = name.contains("Batch");
                         int batchSize = isBatch ? batchCounter[0] : 0;
                         String operation = classifySql(sqlText, isBatch);
+                        String renderedSql = resolveRenderedSql(captureBindings, sqlText, isBatch, currentParams, batchParams);
                         long startNanos = System.nanoTime();
                         try {
                             Object res = invokeUnwrapped(delegate, method, args);
                             if (isBatch) {
                                 batchCounter[0] = 0;
+                                batchParams.clear();
                             }
-                            recordExecution(dbSystem, operation, sqlText, batchSize, startNanos, null);
+                            recordExecution(dbSystem, operation, sqlText, renderedSql, batchSize, startNanos, null);
                             return res;
                         } catch (Throwable ex) {
-                            recordExecution(dbSystem, operation, sqlText, batchSize, startNanos, ex);
+                            recordExecution(dbSystem, operation, sqlText, renderedSql, batchSize, startNanos, ex);
                             throw ex;
                         }
                     }
@@ -135,6 +157,7 @@ public class DataSourceLoggingPostProcessor implements BeanPostProcessor {
     private void recordExecution(String dbSystem,
                                  String operation,
                                  String sqlText,
+                                 String renderedSql,
                                  int batchSize,
                                  long startNanos,
                                  Throwable error) {
@@ -153,29 +176,107 @@ public class DataSourceLoggingPostProcessor implements BeanPostProcessor {
             fields.put(ObservabilityMdc.DB_BATCH_SIZE, String.valueOf(batchSize));
         }
 
+        String sqlSuffix = renderedSql != null ? " sql=\"" + renderedSql + "\"" : "";
         try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(fields)) {
             if (error != null) {
                 if (!ObservabilityMdc.isExceptionLogged(error)) {
-                    log.error("SQL execution failed: system={} op={} durationMs={}",
-                            dbSystem, operation, formattedDuration, error);
+                    log.error("SQL execution failed: system={} op={} durationMs={}{}",
+                            dbSystem, operation, formattedDuration, sqlSuffix, error);
                     ObservabilityMdc.markExceptionLogged(error);
                 }
             } else if (slow) {
-                log.warn("Slow SQL query detected: system={} op={} durationMs={} thresholdMs={} batchSize={}",
-                        dbSystem, operation, formattedDuration, slowThresholdMs, batchSize);
+                log.warn("Slow SQL query detected: system={} op={} durationMs={} thresholdMs={} batchSize={}{}",
+                        dbSystem, operation, formattedDuration, slowThresholdMs, batchSize, sqlSuffix);
             } else if ("DDL".equals(operation)) {
                 log.info("SQL DDL executed: system={} statement=\"{}\" durationMs={}",
                         dbSystem, summarizeDdl(sqlText), formattedDuration);
             } else if (log.isDebugEnabled()) {
                 if (batchSize > 0) {
-                    log.debug("SQL batch executed: system={} op={} batchSize={} durationMs={}",
-                            dbSystem, operation, batchSize, formattedDuration);
+                    log.debug("SQL batch executed: system={} op={} batchSize={} durationMs={}{}",
+                            dbSystem, operation, batchSize, formattedDuration, sqlSuffix);
                 } else {
-                    log.debug("SQL query executed: system={} op={} durationMs={}",
-                            dbSystem, operation, formattedDuration);
+                    log.debug("SQL query executed: system={} op={} durationMs={}{}",
+                            dbSystem, operation, formattedDuration, sqlSuffix);
                 }
             }
         }
+    }
+
+    private static boolean isParameterSetter(String methodName, Object[] args) {
+        return methodName.startsWith("set")
+                && args != null
+                && args.length >= 2
+                && args[0] instanceof Integer;
+    }
+
+    private static String formatBindArg(String methodName, Object[] args) {
+        if ("setNull".equals(methodName)) {
+            return "NULL";
+        }
+        Object value = args[1];
+        if (value == null) {
+            return "NULL";
+        }
+        if (value instanceof byte[] bytes) {
+            return "'<byte[" + bytes.length + "]>'";
+        }
+        if (methodName.contains("Stream") || methodName.contains("Blob") || methodName.contains("Clob")) {
+            return "'<" + methodName + ">'";
+        }
+        if (value instanceof Number || value instanceof Boolean) {
+            return value.toString();
+        }
+        String text = String.valueOf(value);
+        if (text.length() > 500) {
+            text = text.substring(0, 500) + "...";
+        }
+        return "'" + text.replace("'", "''") + "'";
+    }
+
+    private static String resolveRenderedSql(boolean captureBindings,
+                                             String sqlText,
+                                             boolean isBatch,
+                                             Map<Integer, String> currentParams,
+                                             List<Map<Integer, String>> batchParams) {
+        if (!captureBindings || sqlText == null || sqlText.isBlank()) {
+            return null;
+        }
+        String singleLine = sqlText.replaceAll("\\s+", " ").trim();
+        if (!isBatch) {
+            return inlineBindValues(singleLine, currentParams);
+        }
+        if (batchParams.isEmpty()) {
+            return inlineBindValues(singleLine, currentParams);
+        }
+        return inlineBindValues(singleLine, batchParams.get(0));
+    }
+
+    static String inlineBindValues(String sql, Map<Integer, String> params) {
+        if (sql == null || params == null || params.isEmpty()) {
+            return sql;
+        }
+        StringBuilder sb = new StringBuilder(sql.length() + 64);
+        boolean inSingleQuote = false;
+        int paramIndex = 1;
+        for (int i = 0; i < sql.length(); i++) {
+            char c = sql.charAt(i);
+            if (c == '\'') {
+                sb.append(c);
+                if (inSingleQuote && i + 1 < sql.length() && sql.charAt(i + 1) == '\'') {
+                    sb.append('\'');
+                    i++;
+                } else {
+                    inSingleQuote = !inSingleQuote;
+                }
+            } else if (c == '?' && !inSingleQuote) {
+                sb.append(params.getOrDefault(paramIndex, "?"));
+                paramIndex++;
+            } else {
+                sb.append(c);
+            }
+        }
+        String result = sb.toString();
+        return result.length() > 4000 ? result.substring(0, 4000) + "..." : result;
     }
 
     private static boolean isExecuteMethod(String name) {

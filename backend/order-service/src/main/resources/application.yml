@@ -63,7 +63,6 @@ logging:
     root: INFO
     com.ecommerce: ${APP_LOG_LEVEL:DEBUG}
     org.hibernate.SQL: ${SQL_LOG_LEVEL:DEBUG}
-    org.hibernate.orm.jdbc.bind: OFF
     org.flywaydb: INFO
 
 observability:

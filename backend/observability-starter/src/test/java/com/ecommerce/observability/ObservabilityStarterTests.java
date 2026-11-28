@@ -39,7 +39,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "observability.environment=test",
                 "logging.level.com.ecommerce=DEBUG",
                 "logging.level.org.hibernate.SQL=DEBUG",
-                "logging.level.org.hibernate.orm.jdbc.bind=OFF",
                 "spring.jpa.hibernate.ddl-auto=create-drop"
         }
 )

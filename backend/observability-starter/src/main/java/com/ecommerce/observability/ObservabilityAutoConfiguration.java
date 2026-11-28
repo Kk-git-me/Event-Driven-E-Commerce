@@ -23,6 +23,14 @@ import org.springframework.core.env.Environment;
 @Import(KafkaObservabilityAutoConfiguration.class)
 public class ObservabilityAutoConfiguration {
 
+    public ObservabilityAutoConfiguration(ObservabilityProperties properties) {
+        ObservabilityMdc.configureRuntimeFlags(
+                properties.isRedactionEnabled(),
+                properties.isLogPayloads(),
+                properties.isLogHeaders()
+        );
+    }
+
     @Bean
     public ExecutionLoggingAspect executionLoggingAspect(ObservabilityProperties properties) {
         return new ExecutionLoggingAspect(properties);
@@ -36,8 +44,9 @@ public class ObservabilityAutoConfiguration {
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(Filter.class)
-    public FilterRegistrationBean<MdcCorrelationFilter> mdcCorrelationFilter(ObjectProvider<Tracer> tracerProvider) {
-        MdcCorrelationFilter filter = new MdcCorrelationFilter(tracerProvider.getIfAvailable());
+    public FilterRegistrationBean<MdcCorrelationFilter> mdcCorrelationFilter(ObjectProvider<Tracer> tracerProvider,
+                                                                             ObservabilityProperties properties) {
+        MdcCorrelationFilter filter = new MdcCorrelationFilter(tracerProvider.getIfAvailable(), properties);
         FilterRegistrationBean<MdcCorrelationFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setOrder(filter.getOrder());
         registration.addUrlPatterns("/*");

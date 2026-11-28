@@ -20,6 +20,8 @@ A production-oriented, event-driven e-commerce platform built with **Java 25**, 
 | **Password Hashing** | BouncyCastle 1.80 | Argon2id password hashing |
 | **Token Auth** | JJWT 0.12.6 | Short-lived JWT access tokens & rotating SHA-256 refresh tokens |
 | **Migrations** | Flyway 12.11.0 | Database migrations per microservice (`spring-boot-starter-flyway`) |
+| **Observability Pipeline** | Elasticsearch `8.17.4`, Filebeat `8.17.4`, Kibana `8.17.4` | Secured TLS + RBAC central log ingestion, `logs-ecommerce-*` data stream, ILM, 6 Kibana dashboards |
+| **App Instrumentation** | `observability-starter` + Micrometer/OpenTelemetry | ECS NDJSON logs, Java 25 `ScopedValue` context, W3C tracing, SQL/JDBC & Redis timing |
 
 ---
 
@@ -74,6 +76,14 @@ All 8 microservices run with Java Project Loom Virtual Threads enabled (`spring.
 - **Blocking I/O Efficiency**: PostgreSQL JDBC queries, Redis operations, and outbound HTTP calls automatically yield the underlying OS carrier thread while blocking, maximizing CPU utilization.
 - **Imperative Simplicity**: Preserves straightforward, synchronous Spring MVC, Spring Data JPA, and standard debugging/stack traces without reactive WebFlux complexity.
 
+### 3.8 Centralized Logging & Observability
+All 8 microservices include [observability-starter](observability-starter/pom.xml) and ship logs through `Filebeat -> Elasticsearch -> Kibana`:
+- **Structured ECS NDJSON**: Spring Boot `4.2.0` `StructuredLogEncoder` emits UTC ISO-8601 logs (`@timestamp`, `service.*`, `log.level`, `event.action`, `duration_ms`, `trace.id`, `span.id`, `transaction.id`, `correlation.id`, `order.id`) to stdout and rolling files (`${LOG_DIR:-logs}/<service>.log`).
+- **Java 25 `ScopedValue` Context**: Request/method call depth, controller boundary tracking, and single-boundary exception deduplication use `java.lang.ScopedValue` (virtual-thread safe, zero `ThreadLocal` leaks).
+- **SQL & Store Visibility**: Hibernate SQL (`org.hibernate.SQL: DEBUG`) + `DataSourceLoggingPostProcessor` JDBC timing (`db.query.executed`, slow-query threshold, batch sizes) across all 6 JPA services, plus Redis operation timing in `cart-service`.
+- **Environment-Aware Redaction**: `APP_ENV=local` shows full diagnostics by default (function args/results, HTTP headers/bodies, Kafka payloads, S3 upload URLs, SQL bind values `TRACE`, and combined `sql="..."` inline bind logs). Non-local environments (`production`, `staging`, `test`) automatically enforce strict redaction and disable bind/payload/argument logging unless explicitly overridden.
+- **Secured Elastic Stack**: TLS + least-privilege RBAC (`filebeat_writer_role`, `ecommerce_logs_viewer_role`), ILM `ecommerce-logs-ilm` (7d rollover / 30d delete), Kibana data view `logs-ecommerce-*`, 6 saved searches, and 6 dashboards.
+
 ---
 
 ## 4. Documentation Index
@@ -83,6 +93,7 @@ All 8 microservices run with Java Project Loom Virtual Threads enabled (`spring.
 - [Event Catalog](docs/event-catalog.md)
 - [Amazon S3 Configuration](docs/s3-configuration.md)
 - [Local Development Guide](docs/local-development.md)
+- [Observability & Logging Runbook](docs/observability.md)
 - **Architecture Decision Records (ADRs)**:
   - [ADR 001: Java 25 & Spring Boot Compatibility](docs/adr/001-java25-and-spring-boot.md)
   - [ADR 002: Transactional Outbox & Debezium CDC](docs/adr/002-transactional-outbox-and-debezium.md)
@@ -95,27 +106,44 @@ All 8 microservices run with Java Project Loom Virtual Threads enabled (`spring.
 
 ---
 
-## 5. Quickstart & Verification
+## 5. Quickstart, Management Scripts & Verification
 
-### Start Infrastructure
+### Docker Infrastructure Control (`scripts/docker_ctl.sh`)
 ```bash
-docker compose -f infra/docker/docker-compose.yml up -d
-docker compose -f infra/docker/docker-compose.yml ps
+cd /var/My/java-project/backend/scripts
+
+./docker_ctl.sh -h             # Full help and Docker service shortcuts
+./docker_ctl.sh -all           # Bring up all containers + register Debezium & Kibana dashboards (keeps data)
+./docker_ctl.sh -reset         # Stop Java services, down -v (wipe volumes & logs), up all, and re-init
+./docker_ctl.sh -stop_all      # Stop all containers (preserves volumes)
+./docker_ctl.sh -restart_all   # Restart all containers
+./docker_ctl.sh -restart_pg    # Restart postgres (also: kafka, kc, redis, kui, es, fb, kibana)
+./docker_ctl.sh -stop_kibana   # Stop a single Docker container
+./docker_ctl.sh -status        # Container and Debezium connector status
 ```
 
-### Run Infrastructure Acceptance Checks
+### Microservice Lifecycle Scripts (`scripts/`)
+Shortcuts: `ag` (`api-gateway`), `is` (`identity-service`), `ps` (`product-service`), `cs` (`cart-service`), `os` (`order-service`), `ivs` (`inventory-service`), `pys` (`payment-service`), `ns` (`notification-service`).
+
 ```bash
-chmod +x scripts/e2e-smoke-test.sh
+cd /var/My/java-project/backend/scripts
+
+./run_restart_all.sh           # Start or restart all 8 services (use -b to rebuild JARs)
+./run_restart.sh -f 'ag'       # Start or restart a single service (or -f 'ps,os')
+./stop -f ps                   # Stop a single service cleanly
+./stop_all                     # Stop all running microservices
+./run_restart.sh --help        # Detailed usage & shortcut help (available on all scripts)
+```
+
+### Kibana Dashboards & Saved Searches
+- **URL**: `http://127.0.0.1:5601` (credentials in [infra/docker/.env](infra/docker/.env), e.g. `elastic` or read-only `logs_viewer`).
+- **Dashboards** (`Analytics -> Dashboards`): `1. Service Overview`, `2. Error Investigation`, `3. Request & Trace Correlation`, `4. Database & SQL Activity`, `5. Kafka Consumer & DLQ`, `6. Payment & Order Saga`.
+- **Discover** (`Analytics -> Discover`, data view `logs-ecommerce-*`): use `event.action: db.query.*` for single-line SQL with inline bind values (`local` default) or `log.logger: (org.hibernate.SQL or org.hibernate.orm.jdbc.bind)`.
+
+### Run Infrastructure & API Verification
+```bash
+cd /var/My/java-project/backend
 ./scripts/e2e-smoke-test.sh
-```
-
-### Run Live End-to-End API Test Suite
-```bash
-chmod +x scripts/e2e-api-test.sh
 ./scripts/e2e-api-test.sh
-```
-
-### Run Multi-Module Maven Tests
-```bash
 mvn test
 ```

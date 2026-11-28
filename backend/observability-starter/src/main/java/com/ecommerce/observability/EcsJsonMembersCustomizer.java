@@ -3,6 +3,7 @@ package com.ecommerce.observability;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import org.springframework.boot.json.JsonWriter;
 import org.springframework.boot.logging.structured.StructuredLoggingJsonMembersCustomizer;
+import org.springframework.core.env.Environment;
 
 import java.util.Locale;
 import java.util.Set;
@@ -10,7 +11,8 @@ import java.util.regex.Pattern;
 
 /**
  * Redacts sensitive field names and patterns from Spring Boot ECS structured log events
- * before they leave the JVM toward stdout, rolling log files, or Filebeat.
+ * when observability.redaction-enabled=true (production/staging/test default).
+ * In local development, redaction defaults to false unless explicitly enabled.
  */
 public class EcsJsonMembersCustomizer implements StructuredLoggingJsonMembersCustomizer<ILoggingEvent> {
 
@@ -31,8 +33,18 @@ public class EcsJsonMembersCustomizer implements StructuredLoggingJsonMembersCus
     private static final Pattern KV_SECRET_PATTERN =
             Pattern.compile("(?i)\\b(password|passwd|secret|token|authorization|uploadUrl)\\s*[=:]\\s*[^,\\s\"'}]+");
 
+    private final boolean redactionEnabled;
+
+    public EcsJsonMembersCustomizer(Environment environment) {
+        this.redactionEnabled = environment != null
+                && environment.getProperty("observability.redaction-enabled", Boolean.class, false);
+    }
+
     @Override
     public void customize(JsonWriter.Members<ILoggingEvent> members) {
+        if (!redactionEnabled) {
+            return;
+        }
         // JsonWriter pathFilters are exclusion predicates: true means omit the member from JSON output
         members.applyingPathFilter(EcsJsonMembersCustomizer::isSensitivePath);
         members.applyingValueProcessor(JsonWriter.ValueProcessor.of(String.class, EcsJsonMembersCustomizer::redactString));

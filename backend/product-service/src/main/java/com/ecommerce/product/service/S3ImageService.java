@@ -94,9 +94,14 @@ public class S3ImageService {
         try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
                 ObservabilityMdc.EVENT_ACTION, "product.image_upload.authorized",
                 ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-            // Log object key and expiration metadata only; never log pre-signed uploadUrl
-            log.info("Authorized S3 image upload: productId={} sellerId={} s3Key={} contentType={}",
-                    productId, sellerId, s3Key, contentType);
+            if (!ObservabilityMdc.isRedactionEnabled() && ObservabilityMdc.isLogPayloads()) {
+                log.info("Authorized S3 image upload: productId={} sellerId={} s3Key={} contentType={} uploadUrl={}",
+                        productId, sellerId, s3Key, contentType, presignedPut.url());
+            } else {
+                // In redacted/production mode log object key and metadata only; never log pre-signed uploadUrl
+                log.info("Authorized S3 image upload: productId={} sellerId={} s3Key={} contentType={}",
+                        productId, sellerId, s3Key, contentType);
+            }
         }
 
         return new PreSignedUploadDetails(

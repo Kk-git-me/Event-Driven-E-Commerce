@@ -42,9 +42,20 @@ Backend Services (8 JVMs, Spring Boot 4.2 ECS StructuredLogEncoder)
 
 ## 4. Security, Redaction & Environment Controls
 
-- `EcsJsonMembersCustomizer` filters sensitive field paths (`password`, `secret`, `token`, `authorization`, `uploadUrl`, `signature`, `credential`, `cvv`, `card`) and masks `Bearer ...`, `X-Amz-Signature=...`, and AWS key prefixes (`AKIA...`/`ASIA...`) before logs leave the JVM.
-- Kafka listeners/producers never dump raw payloads by default; only safe metadata (`topic`, `partition`, `offset`, `event.id`, `event.type`, `order.id`, `correlation.id`) is recorded.
-- Environment switches per service:
+Redaction and diagnostic detail are environment-aware and configurable per environment:
+
+| Switch / Env Var | `local` / `dev` default | `production` / `staging` / `test` default | Purpose |
+|---|---:|---:|---|
+| `observability.redaction-enabled` (`REDACTION_ENABLED`) | `false` | `true` | Masks `Bearer`, S3 signatures, AWS keys, sensitive MDC paths, and email addresses |
+| `observability.log-function-arguments` (`LOG_FUNCTION_ARGUMENTS`) | `true` | `false` | Includes function arguments and return values in `DEBUG` enter/exit logs |
+| `observability.log-payloads` (`LOG_PAYLOADS`) | `true` | `false` | Includes HTTP bodies, Kafka payloads, and S3 pre-signed URLs |
+| `observability.log-headers` (`LOG_HEADERS`) | `true` | `false` | Includes HTTP request headers on `http.request.started` |
+| `observability.log-sql-with-bindings` (`LOG_SQL_WITH_BINDINGS`) | `true` | `false` | Logs single combined `sql="..."` with inline bind values in `db.query.*` |
+| `logging.level.org.hibernate.orm.jdbc.bind` (`SQL_BIND_LOG_LEVEL`) | `TRACE` | `OFF` | Controls Hibernate SQL bind parameter visibility |
+
+- In production (`redaction-enabled=true`), `EcsJsonMembersCustomizer` filters sensitive field paths (`password`, `secret`, `token`, `authorization`, `uploadUrl`, `signature`, `credential`, `cvv`, `card`) and masks `Bearer ...`, `X-Amz-Signature=...`, and AWS key prefixes (`AKIA...`/`ASIA...`) before logs leave the JVM.
+- In local development (`APP_ENV=local`), everything is visible by default while remaining overridable via environment variables or `application*.yml`.
+- Additional switches per service:
   - `APP_LOG_LEVEL` (`DEBUG` in local dev, `INFO` in staging/prod unless diagnosing)
   - `FUNCTION_LOGGING_ENABLED` (`true` locally, `false` or scoped window in high-load prod)
   - `SQL_LOG_LEVEL` (`DEBUG` when SQL visibility required; weigh storage/CPU cost)

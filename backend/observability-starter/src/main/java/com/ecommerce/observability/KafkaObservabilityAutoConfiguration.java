@@ -25,6 +25,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * Instruments Spring Kafka listeners, producers, retries, and dead-letter routing
@@ -49,8 +52,15 @@ public class KafkaObservabilityAutoConfiguration {
                         ObservabilityMdc.KAFKA_TOPIC, metadata.topic(),
                         ObservabilityMdc.KAFKA_PARTITION, String.valueOf(metadata.partition()),
                         ObservabilityMdc.KAFKA_OFFSET, String.valueOf(metadata.offset())))) {
-                    log.info("Kafka message published: topic={} partition={} offset={}",
-                            metadata.topic(), metadata.partition(), metadata.offset());
+                    if (ObservabilityMdc.isLogPayloads() && record != null) {
+                        log.info("Kafka message published: topic={} partition={} offset={} key={} payload={}",
+                                metadata.topic(), metadata.partition(), metadata.offset(),
+                                ObservabilityMdc.summarizeValue(record.key()),
+                                ObservabilityMdc.summarizeValue(record.value()));
+                    } else {
+                        log.info("Kafka message published: topic={} partition={} offset={}",
+                                metadata.topic(), metadata.partition(), metadata.offset());
+                    }
                 }
             }
 
@@ -91,7 +101,9 @@ public class KafkaObservabilityAutoConfiguration {
 
     static final class KafkaMdcRecordInterceptor implements RecordInterceptor<Object, Object> {
 
-        private static final ThreadLocal<Long> RECORD_START = new ThreadLocal<>();
+        private static final int MAX_TRACKED_RECORDS = 4096;
+        private final Map<ConsumerRecord<Object, Object>, Long> recordStartNanos =
+                Collections.synchronizedMap(new IdentityHashMap<>());
         private final ObjectProvider<Tracer> tracerProvider;
         private final ObjectProvider<ObjectMapper> objectMapperProvider;
         private volatile ObjectMapper fallbackMapper;
@@ -104,7 +116,10 @@ public class KafkaObservabilityAutoConfiguration {
         @Override
         public ConsumerRecord<Object, Object> intercept(ConsumerRecord<Object, Object> record,
                                                         Consumer<Object, Object> consumer) {
-            RECORD_START.set(System.nanoTime());
+            if (recordStartNanos.size() >= MAX_TRACKED_RECORDS) {
+                recordStartNanos.clear();
+            }
+            recordStartNanos.put(record, System.nanoTime());
             MDC.put(ObservabilityMdc.KAFKA_TOPIC, record.topic());
             MDC.put(ObservabilityMdc.KAFKA_PARTITION, String.valueOf(record.partition()));
             MDC.put(ObservabilityMdc.KAFKA_OFFSET, String.valueOf(record.offset()));
@@ -119,11 +134,21 @@ public class KafkaObservabilityAutoConfiguration {
 
             if (log.isDebugEnabled()) {
                 try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("kafka.message.consumed")) {
-                    log.debug("Consuming Kafka record: topic={} partition={} offset={} eventType={} eventId={} orderId={}",
-                            record.topic(), record.partition(), record.offset(),
-                            MDC.get(ObservabilityMdc.EVENT_TYPE),
-                            MDC.get(ObservabilityMdc.EVENT_ID),
-                            MDC.get(ObservabilityMdc.ORDER_ID));
+                    if (ObservabilityMdc.isLogPayloads()) {
+                        log.debug("Consuming Kafka record: topic={} partition={} offset={} key={} eventType={} eventId={} orderId={} payload={}",
+                                record.topic(), record.partition(), record.offset(),
+                                ObservabilityMdc.summarizeValue(record.key()),
+                                MDC.get(ObservabilityMdc.EVENT_TYPE),
+                                MDC.get(ObservabilityMdc.EVENT_ID),
+                                MDC.get(ObservabilityMdc.ORDER_ID),
+                                ObservabilityMdc.summarizeValue(record.value()));
+                    } else {
+                        log.debug("Consuming Kafka record: topic={} partition={} offset={} eventType={} eventId={} orderId={}",
+                                record.topic(), record.partition(), record.offset(),
+                                MDC.get(ObservabilityMdc.EVENT_TYPE),
+                                MDC.get(ObservabilityMdc.EVENT_ID),
+                                MDC.get(ObservabilityMdc.ORDER_ID));
+                    }
                 }
             }
             return record;
@@ -131,7 +156,7 @@ public class KafkaObservabilityAutoConfiguration {
 
         @Override
         public void success(ConsumerRecord<Object, Object> record, Consumer<Object, Object> consumer) {
-            Long start = RECORD_START.get();
+            Long start = recordStartNanos.get(record);
             if (start != null) {
                 try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withActionAndDuration("kafka.message.consumed", start)) {
                     log.info("Kafka record processed: topic={} partition={} offset={} eventType={} eventId={} orderId={} durationMs={}",
@@ -146,7 +171,7 @@ public class KafkaObservabilityAutoConfiguration {
 
         @Override
         public void failure(ConsumerRecord<Object, Object> record, Exception exception, Consumer<Object, Object> consumer) {
-            Long start = RECORD_START.get();
+            Long start = recordStartNanos.get(record);
             long startNanos = start != null ? start : System.nanoTime();
             try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withActionAndDuration("kafka.message.processing.failed", startNanos)) {
                 if (!ObservabilityMdc.isExceptionLogged(exception)) {
@@ -162,8 +187,7 @@ public class KafkaObservabilityAutoConfiguration {
 
         @Override
         public void afterRecord(ConsumerRecord<Object, Object> record, Consumer<Object, Object> consumer) {
-            RECORD_START.remove();
-            ObservabilityMdc.clearLoggedExceptions();
+            recordStartNanos.remove(record);
             MDC.remove(ObservabilityMdc.KAFKA_TOPIC);
             MDC.remove(ObservabilityMdc.KAFKA_PARTITION);
             MDC.remove(ObservabilityMdc.KAFKA_OFFSET);
