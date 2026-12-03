@@ -3,7 +3,6 @@ package com.ecommerce.payment.service;
 import com.ecommerce.events.DomainEvent;
 import com.ecommerce.events.PaymentCompletedEvent;
 import com.ecommerce.events.PaymentFailedEvent;
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.payment.domain.*;
 import com.ecommerce.payment.provider.PaymentGatewayProvider;
 import com.ecommerce.payment.repository.OutboxEventRepository;
@@ -80,13 +79,8 @@ public class PaymentServiceImpl implements PaymentService {
                 now
         );
         attempt = attemptRepository.saveAndFlush(attempt);
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                ObservabilityMdc.EVENT_ACTION, "payment.initiated",
-                ObservabilityMdc.ORDER_ID, orderId.toString(),
-                ObservabilityMdc.PAYMENT_ID, attemptId.toString()))) {
-            log.info("Payment initiated: attemptId={} orderId={} amount={} currency={}",
-                    attemptId, orderId, amount, attempt.getCurrency());
-        }
+        log.info("Payment initiated: attemptId={} orderId={} amount={} currency={}",
+                attemptId, orderId, amount, attempt.getCurrency());
 
         // 3. Call the provider with the unique idempotency key
         PaymentGatewayProvider.PaymentGatewayResult result = gatewayProvider.charge(attemptId, amount, currency, idempotencyKey);
@@ -113,13 +107,8 @@ public class PaymentServiceImpl implements PaymentService {
                     amount
             );
             saveOutbox(completedEvent, orderId.toString(), "payment");
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "payment.succeeded",
-                    ObservabilityMdc.ORDER_ID, orderId.toString(),
-                    ObservabilityMdc.PAYMENT_ID, attemptId.toString()))) {
-                log.info("Payment attempt {} succeeded for order {} providerRef={}",
-                        attemptId, orderId, result.providerPaymentId());
-            }
+            log.info("Payment attempt {} succeeded for order {} providerRef={}",
+                    attemptId, orderId, result.providerPaymentId());
 
         } else if (result.status() == PaymentGatewayProvider.PaymentGatewayResult.Status.FAILED) {
             attempt.setStatus(PaymentStatus.FAILED);
@@ -140,24 +129,14 @@ public class PaymentServiceImpl implements PaymentService {
                     result.failureReason()
             );
             saveOutbox(failedEvent, orderId.toString(), "payment");
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "payment.failed",
-                    ObservabilityMdc.ORDER_ID, orderId.toString(),
-                    ObservabilityMdc.PAYMENT_ID, attemptId.toString()))) {
-                log.warn("Payment attempt {} failed for order {}: {}", attemptId, orderId, result.failureReason());
-            }
+            log.warn("Payment attempt {} failed for order {}: {}", attemptId, orderId, result.failureReason());
 
         } else {
             // TIMEOUT / UNKNOWN: never assume failure, mark UNKNOWN and await reconciliation
             attempt.setStatus(PaymentStatus.UNKNOWN);
             attempt.setProviderPaymentId(result.providerPaymentId());
             attempt.setFailureReason("Provider timeout or ambiguous response: " + result.failureReason());
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "payment.reconciliation.required",
-                    ObservabilityMdc.ORDER_ID, orderId.toString(),
-                    ObservabilityMdc.PAYMENT_ID, attemptId.toString()))) {
-                log.warn("Payment attempt {} resulted in UNKNOWN state for order {}. Awaiting reconciliation/webhook.", attemptId, orderId);
-            }
+            log.warn("Payment attempt {} resulted in UNKNOWN state for order {}. Awaiting reconciliation/webhook.", attemptId, orderId);
         }
 
         return attemptRepository.save(attempt);

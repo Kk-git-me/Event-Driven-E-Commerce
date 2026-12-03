@@ -1,6 +1,5 @@
 package com.ecommerce.order.service;
 
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.order.domain.OrderStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

@@ -4,7 +4,6 @@ import com.ecommerce.cart.domain.Cart;
 import com.ecommerce.cart.domain.CartItem;
 import com.ecommerce.cart.repository.CartRepository;
 import com.ecommerce.cart.web.dto.AddCartItemRequest;
-import com.ecommerce.observability.ObservabilityMdc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,7 +11,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -44,12 +42,8 @@ public class CartService {
         }
         cart.setUpdatedAt(Instant.now());
         cartRepository.save(cart, Duration.ofDays(ttlDays));
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "cart.item.added",
-                ObservabilityMdc.PRODUCT_ID, request.getProductId().toString()))) {
-            log.info("Cart item added: buyerId={} productId={} quantity={} totalDistinctItems={}",
-                    buyerId, request.getProductId(), request.getQuantity(), cart.getItems().size());
-        }
+        log.info("Cart item added: buyerId={} productId={} quantity={} totalDistinctItems={}",
+                buyerId, request.getProductId(), request.getQuantity(), cart.getItems().size());
         return cart;
     }
 
@@ -68,12 +62,8 @@ public class CartService {
         cart.getItems().remove(productId);
         cart.setUpdatedAt(Instant.now());
         cartRepository.save(cart, Duration.ofDays(ttlDays));
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "cart.item.removed",
-                ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-            log.info("Cart item removed: buyerId={} productId={} totalDistinctItems={}",
-                    buyerId, productId, cart.getItems().size());
-        }
+        log.info("Cart item removed: buyerId={} productId={} totalDistinctItems={}",
+                buyerId, productId, cart.getItems().size());
         return cart;
     }
 

@@ -1,7 +1,6 @@
 package com.ecommerce.payment.consumer;
 
 import com.ecommerce.events.PaymentRequestedEvent;
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.payment.domain.ProcessedEventEntity;
 import com.ecommerce.payment.repository.ProcessedEventRepository;
 import com.ecommerce.payment.service.PaymentService;
@@ -73,13 +72,6 @@ public class PaymentRequestedEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            if (ObservabilityMdc.isLogPayloads()) {
-                log.error("Failed to process PaymentRequestedEvent payload={}", payloadJson, e);
-            } else {
-                log.error("Failed to process PaymentRequestedEvent payloadLength={}",
-                        payloadJson != null ? payloadJson.length() : 0, e);
-            }
-            ObservabilityMdc.markExceptionLogged(e);
             throw new RuntimeException("Error processing PaymentRequestedEvent", e);
         }
     }

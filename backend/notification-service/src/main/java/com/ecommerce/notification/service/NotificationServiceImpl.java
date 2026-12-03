@@ -4,7 +4,6 @@ import com.ecommerce.notification.domain.*;
 import com.ecommerce.notification.provider.NotificationChannelProvider;
 import com.ecommerce.notification.repository.NotificationDeliveryAttemptRepository;
 import com.ecommerce.notification.repository.NotificationRepository;
-import com.ecommerce.observability.ObservabilityMdc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -57,27 +56,19 @@ public class NotificationServiceImpl implements NotificationService {
         boolean delivered = false;
         String errorMessage = null;
 
-        String maskedRecipient = ObservabilityMdc.maskEmail(recipient);
         if (provider != null) {
             try {
                 delivered = provider.send(recipient, subject, content);
                 if (delivered) {
-                    try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("notification.sent")) {
-                        log.info("Notification {} delivered via {} to {}", notificationId, channel, maskedRecipient);
-                    }
+                    log.info("Notification {} delivered via {} to {}", notificationId, channel, recipient);
                 }
             } catch (Exception e) {
-                try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("notification.failed")) {
-                    log.error("Failed to deliver notification {} to {}", notificationId, maskedRecipient, e);
-                    ObservabilityMdc.markExceptionLogged(e);
-                }
+                log.error("Failed to deliver notification {} to {}", notificationId, recipient, e);
                 errorMessage = e.getMessage();
             }
         } else {
             errorMessage = "No channel provider configured for channel: " + channel;
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("notification.failed")) {
-                log.error(errorMessage);
-            }
+            log.error(errorMessage);
         }
 
         NotificationDeliveryAttemptEntity attempt = new NotificationDeliveryAttemptEntity(

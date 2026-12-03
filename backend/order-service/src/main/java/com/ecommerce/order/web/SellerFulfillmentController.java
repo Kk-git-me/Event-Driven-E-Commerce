@@ -1,10 +1,14 @@
 package com.ecommerce.order.web;
 
 import com.ecommerce.order.service.SellerFulfillmentService;
+import com.ecommerce.order.web.dto.RejectFulfillmentRequest;
 import com.ecommerce.order.web.dto.SellerFulfillmentResponse;
 import com.ecommerce.order.web.dto.ShipFulfillmentRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
@@ -42,6 +46,18 @@ public class SellerFulfillmentController {
         return ResponseEntity.ok(fulfillmentService.acceptFulfillment(sellerId, fulfillmentId));
     }
 
+    @PostMapping("/fulfillments/{fulfillmentId}/reject")
+    public ResponseEntity<SellerFulfillmentResponse> rejectFulfillment(
+            @RequestHeader("X-User-Id") String sellerIdHeader,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole,
+            @PathVariable UUID fulfillmentId,
+            @Valid @RequestBody(required = false) RejectFulfillmentRequest request) {
+        requireSellerRole(userRole);
+        UUID sellerId = UUID.fromString(sellerIdHeader);
+        String reason = request != null ? request.reason() : null;
+        return ResponseEntity.ok(fulfillmentService.rejectFulfillment(sellerId, fulfillmentId, reason));
+    }
+
     @PostMapping("/fulfillments/{fulfillmentId}/ship")
     public ResponseEntity<SellerFulfillmentResponse> shipFulfillment(
             @RequestHeader("X-User-Id") String sellerIdHeader,
@@ -57,5 +73,11 @@ public class SellerFulfillmentController {
             @PathVariable UUID fulfillmentId) {
         UUID sellerId = UUID.fromString(sellerIdHeader);
         return ResponseEntity.ok(fulfillmentService.deliverFulfillment(sellerId, fulfillmentId));
+    }
+
+    private static void requireSellerRole(String userRole) {
+        if (userRole == null || !"ROLE_SELLER".equalsIgnoreCase(userRole.trim())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "SELLER role required");
+        }
     }
 }

@@ -32,6 +32,12 @@ public class SellerFulfillmentEntity {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+    
+    @Column(name = "rejection_reason")
+    private String rejectionReason;
+    
+    @Column(name = "rejected_at")
+    private Instant rejectedAt;
 
     public SellerFulfillmentEntity() {
     }
@@ -113,4 +119,22 @@ public class SellerFulfillmentEntity {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+	public String getRejectionReason() {
+		return rejectionReason;
+	}
+	
+	public void setRejectionReason(String rejectionReason) {
+		this.rejectionReason = rejectionReason;
+	}
+
+	public Instant getRejectedAt() {
+		return rejectedAt;
+	}
+
+	public void setRejectedAt(Instant rejectedAt) {
+		this.rejectedAt = rejectedAt;
+	}
+    
+    
 }

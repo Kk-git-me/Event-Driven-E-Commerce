@@ -1,6 +1,5 @@
 package com.ecommerce.product.service;
 
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.product.domain.CategoryEntity;
 import com.ecommerce.product.domain.ProductEntity;
 import com.ecommerce.product.domain.ProductStatus;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -52,12 +50,8 @@ public class ProductService {
         );
 
         ProductEntity saved = productRepository.save(product);
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "product.created",
-                ObservabilityMdc.PRODUCT_ID, saved.getId().toString()))) {
-            log.info("Product created: productId={} sellerId={} categoryId={}",
-                    saved.getId(), sellerId, category.getId());
-        }
+        log.info("Product created: productId={} sellerId={} categoryId={}",
+                saved.getId(), sellerId, category.getId());
         return ProductResponse.fromEntity(saved);
     }
 
@@ -80,11 +74,7 @@ public class ProductService {
         product.setPrice(request.getPrice());
 
         ProductEntity saved = productRepository.save(product);
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "product.updated",
-                ObservabilityMdc.PRODUCT_ID, saved.getId().toString()))) {
-            log.info("Product updated: productId={} sellerId={}", saved.getId(), sellerId);
-        }
+        log.info("Product updated: productId={} sellerId={}", saved.getId(), sellerId);
         return ProductResponse.fromEntity(saved);
     }
 

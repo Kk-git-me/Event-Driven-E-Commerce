@@ -3,7 +3,6 @@ package com.ecommerce.notification.consumer;
 import com.ecommerce.events.OrderConfirmedEvent;
 import com.ecommerce.events.OrderCreatedEvent;
 import com.ecommerce.events.PaymentFailedEvent;
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.notification.domain.NotificationChannel;
 import com.ecommerce.notification.domain.ProcessedEventEntity;
 import com.ecommerce.notification.repository.ProcessedEventRepository;
@@ -106,13 +105,7 @@ public class OrderNotificationEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            if (ObservabilityMdc.isLogPayloads()) {
-                log.error("Error processing notification event payload={}", messagePayload, e);
-            } else {
-                log.error("Error processing notification event payloadLength={}",
-                        messagePayload != null ? messagePayload.length() : 0, e);
-            }
-            ObservabilityMdc.markExceptionLogged(e);
+            log.error("Error processing notification event (acknowledging to avoid blocking order flow)", e);
             // Notice: notification failure must never crash or rollback orders!
             if (ack != null) {
                 ack.acknowledge();

@@ -1,7 +1,6 @@
 package com.ecommerce.order.service;
 
 import com.ecommerce.events.*;
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.order.domain.*;
 import com.ecommerce.order.repository.*;
 import tools.jackson.core.JacksonException;
@@ -11,7 +10,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -26,6 +27,7 @@ public class OrderSagaOrchestrator {
 
     private final OrderRepository orderRepository;
     private final OrderSagaRepository sagaRepository;
+    private final SellerFulfillmentRepository fulfillmentRepository;
     private final OrderStatusHistoryRepository statusHistoryRepository;
     private final OutboxEventRepository outboxRepository;
     private final OrderTrackingStreamService streamService;
@@ -33,12 +35,14 @@ public class OrderSagaOrchestrator {
 
     public OrderSagaOrchestrator(OrderRepository orderRepository,
                                  OrderSagaRepository sagaRepository,
+                                 SellerFulfillmentRepository fulfillmentRepository,
                                  OrderStatusHistoryRepository statusHistoryRepository,
                                  OutboxEventRepository outboxRepository,
                                  OrderTrackingStreamService streamService,
                                  ObjectMapper objectMapper) {
         this.orderRepository = orderRepository;
         this.sagaRepository = sagaRepository;
+        this.fulfillmentRepository = fulfillmentRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.outboxRepository = outboxRepository;
         this.streamService = streamService;
@@ -102,11 +106,7 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onInventoryRejected(InventoryRejectedEvent event) {
         UUID orderId = event.orderId();
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                ObservabilityMdc.EVENT_ACTION, "order.saga.failed",
-                ObservabilityMdc.ORDER_ID, orderId.toString()))) {
-            log.warn("Saga: processing InventoryRejected for order: {}, reason: {}", orderId, event.reason());
-        }
+        log.warn("Saga: processing InventoryRejected for order: {}, reason: {}", orderId, event.reason());
 
         OrderEntity order = orderRepository.findById(orderId).orElse(null);
         if (order == null) {
@@ -175,11 +175,7 @@ public class OrderSagaOrchestrator {
                 Instant.now()
         );
         saveOutbox(confirmedEvent, orderId.toString(), "order");
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                ObservabilityMdc.EVENT_ACTION, "order.saga.completed",
-                ObservabilityMdc.ORDER_ID, orderId.toString()))) {
-            log.info("Order Saga completed and order confirmed: orderId={}", orderId);
-        }
+        log.info("Order Saga completed and order confirmed: orderId={}", orderId);
         streamService.emitStatusUpdate(orderId, OrderStatus.CONFIRMED, "Payment completed; order confirmed");
     }
 
@@ -190,11 +186,7 @@ public class OrderSagaOrchestrator {
     @Transactional
     public void onPaymentFailed(PaymentFailedEvent event) {
         UUID orderId = event.orderId();
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(java.util.Map.of(
-                ObservabilityMdc.EVENT_ACTION, "order.saga.compensating",
-                ObservabilityMdc.ORDER_ID, orderId.toString()))) {
-            log.warn("Saga compensating after PaymentFailed for order={}, reason={}", orderId, event.failureReason());
-        }
+        log.warn("Saga compensating after PaymentFailed for order={}, reason={}", orderId, event.failureReason());
 
         OrderEntity order = orderRepository.findById(orderId).orElse(null);
         if (order == null) {
@@ -232,6 +224,129 @@ public class OrderSagaOrchestrator {
         );
         saveOutbox(releaseRequest, orderId.toString(), "order");
         streamService.emitStatusUpdate(orderId, OrderStatus.CANCELLED, "Order cancelled due to payment failure");
+    }
+
+    /**
+     * Step 3 Compensation: Refund completed after fulfillment rejection or cancellation.
+     * Transitions all-rejected orders to REFUNDED / COMPENSATED while preserving active siblings on partial refunds.
+     */
+    @Transactional
+    public void onRefundCompleted(RefundCompletedEvent event) {
+        UUID orderId = event.orderId();
+        log.info("Saga: processing RefundCompleted for order={}, fulfillmentId={}, refundId={}, amount={}",
+                orderId, event.fulfillmentId(), event.refundId(), event.amount());
+
+        OrderEntity order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            log.warn("Order {} not found for RefundCompleted event", orderId);
+            return;
+        }
+
+        List<SellerFulfillmentEntity> fulfillments = fulfillmentRepository.findByOrderId(orderId);
+        boolean hasActiveFulfillment = fulfillments.stream()
+                .anyMatch(f -> f.getStatus() != FulfillmentStatus.REJECTED
+                        && f.getStatus() != FulfillmentStatus.CANCELLED);
+
+        String amountText = formatAmount(event.amount(), event.currency());
+        String providerSuffix = (event.providerRefundId() != null && !event.providerRefundId().isBlank())
+                ? ", Provider Ref: " + event.providerRefundId()
+                : "";
+        String fulfillmentSuffix = event.fulfillmentId() != null
+                ? " for fulfillment #" + shortId(event.fulfillmentId())
+                : "";
+
+        if (!hasActiveFulfillment) {
+            if (order.getStatus() == OrderStatus.REFUNDED) {
+                log.info("Order {} is already REFUNDED; skipping duplicate transition", orderId);
+                return;
+            }
+            String previousStatus = order.getStatus().name();
+            String detail = "Refund completed" + fulfillmentSuffix + " (" + amountText + providerSuffix + ")";
+
+            order.setStatus(OrderStatus.REFUNDED);
+            orderRepository.save(order);
+
+            statusHistoryRepository.save(new OrderStatusHistoryEntity(
+                    order,
+                    previousStatus,
+                    OrderStatus.REFUNDED.name(),
+                    detail
+            ));
+
+            sagaRepository.findByOrderId(orderId).ifPresent(saga -> {
+                saga.setCurrentState("COMPENSATED");
+                sagaRepository.save(saga);
+            });
+            streamService.emitStatusUpdate(orderId, OrderStatus.REFUNDED, detail);
+            return;
+        }
+
+        String currentStatus = order.getStatus().name();
+        String detail = "Partial refund completed" + fulfillmentSuffix + " (" + amountText + providerSuffix + ")";
+        statusHistoryRepository.save(new OrderStatusHistoryEntity(
+                order,
+                currentStatus,
+                currentStatus,
+                detail
+        ));
+        sagaRepository.findByOrderId(orderId).ifPresent(saga -> {
+            if ("PARTIAL_COMPENSATING".equals(saga.getCurrentState())) {
+                saga.setCurrentState("PARTIAL_COMPENSATED");
+                sagaRepository.save(saga);
+            }
+        });
+        streamService.emitStatusUpdate(orderId, order.getStatus(), detail);
+    }
+
+    /**
+     * Step 3 Compensation Failure: Refund failed or timed out at payment provider.
+     * Flags Saga as REFUND_FAILED without overwriting order status so reconciliation/retry can intervene.
+     */
+    @Transactional
+    public void onRefundFailed(RefundFailedEvent event) {
+        UUID orderId = event.orderId();
+        String reason = (event.failureReason() != null && !event.failureReason().isBlank())
+                ? event.failureReason()
+                : "Unknown payment provider error";
+        log.error("Saga refund failed for orderId={}, fulfillmentId={}, refundId={}, paymentId={}, amount={}, reason={}",
+                orderId, event.fulfillmentId(), event.refundId(), event.paymentId(), event.amount(), reason);
+
+        OrderEntity order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            log.warn("Order {} not found for RefundFailed event", orderId);
+            return;
+        }
+
+        String currentStatus = order.getStatus().name();
+        String fulfillmentSuffix = event.fulfillmentId() != null
+                ? " for fulfillment #" + shortId(event.fulfillmentId())
+                : "";
+        String detail = "Refund failed" + fulfillmentSuffix + ": " + reason;
+
+        sagaRepository.findByOrderId(orderId).ifPresent(saga -> {
+            saga.setCurrentState("REFUND_FAILED");
+            sagaRepository.save(saga);
+        });
+
+        statusHistoryRepository.save(new OrderStatusHistoryEntity(
+                order,
+                currentStatus,
+                currentStatus,
+                detail
+        ));
+        streamService.emitStatusUpdate(orderId, order.getStatus(), detail);
+    }
+
+    private static String formatAmount(BigDecimal amount, String currency) {
+        if (amount == null) {
+            return "refund";
+        }
+        String code = (currency != null && !currency.isBlank()) ? currency : "USD";
+        return amount + " " + code;
+    }
+
+    private static String shortId(UUID id) {
+        return id.toString().substring(0, 8);
     }
 
     private void saveOutbox(DomainEvent event, String aggregateId, String aggregateType) {

@@ -1,6 +1,5 @@
 package com.ecommerce.product.service;
 
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.product.domain.ProductEntity;
 import com.ecommerce.product.domain.ProductImageEntity;
 import com.ecommerce.product.repository.ProductImageRepository;
@@ -24,7 +23,6 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -91,18 +89,8 @@ public class S3ImageService {
 
         PresignedPutObjectRequest presignedPut = presigner.presignPutObject(presignRequest);
 
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "product.image_upload.authorized",
-                ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-            if (!ObservabilityMdc.isRedactionEnabled() && ObservabilityMdc.isLogPayloads()) {
-                log.info("Authorized S3 image upload: productId={} sellerId={} s3Key={} contentType={} uploadUrl={}",
-                        productId, sellerId, s3Key, contentType, presignedPut.url());
-            } else {
-                // In redacted/production mode log object key and metadata only; never log pre-signed uploadUrl
-                log.info("Authorized S3 image upload: productId={} sellerId={} s3Key={} contentType={}",
-                        productId, sellerId, s3Key, contentType);
-            }
-        }
+        log.info("Authorized S3 image upload: productId={} sellerId={} s3Key={} contentType={}",
+                productId, sellerId, s3Key, contentType);
 
         return new PreSignedUploadDetails(
                 presignedPut.url().toString(),
@@ -143,29 +131,16 @@ public class S3ImageService {
                     .key(s3Key)
                     .build());
         } catch (NoSuchKeyException e) {
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "product.image_upload.failed",
-                    ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-                log.warn("S3 image upload confirmation failed: missing key productId={} s3Key={}", productId, s3Key);
-            }
+            log.warn("S3 image upload confirmation failed: missing key productId={} s3Key={}", productId, s3Key);
             throw new IllegalArgumentException("Object not found in S3 bucket for key: " + s3Key);
         } catch (RuntimeException e) {
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "product.image_upload.failed",
-                    ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-                log.error("S3 HeadObject check failed: productId={} s3Key={}", productId, s3Key, e);
-                ObservabilityMdc.markExceptionLogged(e);
-            }
+            log.error("S3 HeadObject check failed: productId={} s3Key={}", productId, s3Key, e);
             throw e;
         }
 
         if (head.contentLength() > MAX_FILE_SIZE_BYTES) {
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "product.image_upload.failed",
-                    ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-                log.warn("S3 image upload rejected due to size: productId={} s3Key={} bytes={}",
-                        productId, s3Key, head.contentLength());
-            }
+            log.warn("S3 image upload rejected due to size: productId={} s3Key={} bytes={}",
+                    productId, s3Key, head.contentLength());
             throw new IllegalArgumentException("Image exceeds maximum allowed size of 10MB");
         }
 
@@ -178,12 +153,8 @@ public class S3ImageService {
         );
 
         ProductImageEntity saved = imageRepository.save(imageEntity);
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "product.image_upload.completed",
-                ObservabilityMdc.PRODUCT_ID, productId.toString()))) {
-            log.info("S3 image upload confirmed: productId={} s3Key={} contentType={} bytes={}",
-                    productId, s3Key, head.contentType(), head.contentLength());
-        }
+        log.info("S3 image upload confirmed: productId={} s3Key={} contentType={} bytes={}",
+                productId, s3Key, head.contentType(), head.contentLength());
         return saved;
     }
 }

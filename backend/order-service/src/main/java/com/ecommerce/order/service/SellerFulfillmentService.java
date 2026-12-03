@@ -2,19 +2,26 @@ package com.ecommerce.order.service;
 
 import com.ecommerce.events.DomainEvent;
 import com.ecommerce.events.FulfillmentAcceptedEvent;
+import com.ecommerce.events.FulfillmentRejectedEvent;
 import com.ecommerce.events.FulfillmentShippedEvent;
+import com.ecommerce.events.RefundRequestedEvent;
+import com.ecommerce.order.domain.FulfillmentItemEntity;
 import com.ecommerce.order.domain.FulfillmentStatus;
 import com.ecommerce.order.domain.OrderEntity;
+import com.ecommerce.order.domain.OrderItemEntity;
 import com.ecommerce.order.domain.OrderStatus;
 import com.ecommerce.order.domain.OrderStatusHistoryEntity;
 import com.ecommerce.order.domain.OutboxEventEntity;
 import com.ecommerce.order.domain.SellerFulfillmentEntity;
 import com.ecommerce.order.repository.OrderRepository;
+import com.ecommerce.order.repository.OrderSagaRepository;
 import com.ecommerce.order.repository.OrderStatusHistoryRepository;
 import com.ecommerce.order.repository.OutboxEventRepository;
 import com.ecommerce.order.repository.SellerFulfillmentRepository;
 import com.ecommerce.order.web.dto.SellerFulfillmentResponse;
 import com.ecommerce.order.web.dto.ShipFulfillmentRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,14 +29,19 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class SellerFulfillmentService {
+
+    private static final Logger log = LoggerFactory.getLogger(SellerFulfillmentService.class);
 
     private static final Set<OrderStatus> FULFILLABLE_ORDER_STATES = EnumSet.of(
             OrderStatus.CONFIRMED,
@@ -38,8 +50,19 @@ public class SellerFulfillmentService {
             OrderStatus.SHIPPED
     );
 
+    private static final Set<FulfillmentStatus> REJECTABLE_FULFILLMENT_STATES = EnumSet.of(
+            FulfillmentStatus.PENDING,
+            FulfillmentStatus.PROCESSING
+    );
+
+    private static final Set<FulfillmentStatus> INACTIVE_FULFILLMENT_STATES = EnumSet.of(
+            FulfillmentStatus.CANCELLED,
+            FulfillmentStatus.REJECTED
+    );
+
     private final SellerFulfillmentRepository fulfillmentRepository;
     private final OrderRepository orderRepository;
+    private final OrderSagaRepository sagaRepository;
     private final OrderStatusHistoryRepository statusHistoryRepository;
     private final OutboxEventRepository outboxRepository;
     private final OrderTrackingStreamService streamService;
@@ -47,12 +70,14 @@ public class SellerFulfillmentService {
 
     public SellerFulfillmentService(SellerFulfillmentRepository fulfillmentRepository,
                                     OrderRepository orderRepository,
+                                    OrderSagaRepository sagaRepository,
                                     OrderStatusHistoryRepository statusHistoryRepository,
                                     OutboxEventRepository outboxRepository,
                                     OrderTrackingStreamService streamService,
                                     ObjectMapper objectMapper) {
         this.fulfillmentRepository = fulfillmentRepository;
         this.orderRepository = orderRepository;
+        this.sagaRepository = sagaRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.outboxRepository = outboxRepository;
         this.streamService = streamService;
@@ -107,7 +132,107 @@ public class SellerFulfillmentService {
                 order.getId(),
                 sellerId
         );
-        saveOutbox(event, order.getId().toString());
+        saveOutbox(event, order.getId().toString(), "order");
+
+        return SellerFulfillmentResponse.fromEntity(fulfillment);
+    }
+
+    @Transactional
+    public SellerFulfillmentResponse rejectFulfillment(UUID sellerId, UUID fulfillmentId, String rawReason) {
+        SellerFulfillmentEntity fulfillment = loadOwnedFulfillment(sellerId, fulfillmentId);
+        OrderEntity order = requireFulfillableOrder(fulfillment);
+
+        if (!REJECTABLE_FULFILLMENT_STATES.contains(fulfillment.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Only PENDING or PROCESSING fulfillments can be rejected (current: " + fulfillment.getStatus() + ")"
+            );
+        }
+
+        String reason = normalizeReason(rawReason);
+
+        BigDecimal refundAmount = BigDecimal.ZERO;
+        List<FulfillmentRejectedEvent.RejectedItem> rejectedItems = new ArrayList<>();
+        for (FulfillmentItemEntity item : fulfillment.getItems()) {
+            OrderItemEntity orderItem = item.getOrderItem();
+            if (orderItem != null) {
+                BigDecimal lineAmount = orderItem.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+                refundAmount = refundAmount.add(lineAmount);
+                rejectedItems.add(new FulfillmentRejectedEvent.RejectedItem(orderItem.getProductId(), item.getQuantity()));
+            }
+        }
+
+        fulfillment.setStatus(FulfillmentStatus.REJECTED);
+        fulfillment.setRejectionReason(reason);
+        fulfillment.setRejectedAt(Instant.now());
+        fulfillmentRepository.save(fulfillment);
+
+        List<SellerFulfillmentEntity> siblings = fulfillmentRepository.findByOrderId(order.getId());
+        List<SellerFulfillmentEntity> activeSiblings = siblings.stream()
+                .filter(f -> !f.getId().equals(fulfillment.getId()))
+                .filter(f -> !isInactive(f))
+                .toList();
+
+        boolean allRejectedOrCancelled = activeSiblings.isEmpty();
+        OrderStatus nextOrderStatus = allRejectedOrCancelled
+                ? OrderStatus.REFUND_PENDING
+                : resolveAggregateOrderStatus(activeSiblings, order.getStatus());
+
+        String historyReason = allRejectedOrCancelled
+                ? "Seller rejected fulfillment #" + shortId(fulfillment.getId()) + " (" + reason + "); refund requested"
+                : "Seller rejected fulfillment #" + shortId(fulfillment.getId()) + " (" + reason + "); partial refund requested";
+        updateOrderStatusIfNeeded(order, nextOrderStatus, historyReason);
+
+        String nextSagaState = allRejectedOrCancelled ? "REFUND_PENDING" : "PARTIAL_COMPENSATING";
+        sagaRepository.findByOrderId(order.getId()).ifPresent(saga -> {
+            saga.setCurrentState(nextSagaState);
+            sagaRepository.save(saga);
+        });
+
+        Instant now = Instant.now();
+        UUID rejectedEventId = UUID.randomUUID();
+        FulfillmentRejectedEvent rejectedEvent = new FulfillmentRejectedEvent(
+                rejectedEventId,
+                "FulfillmentRejected",
+                1,
+                now,
+                "order",
+                order.getId().toString(),
+                order.getId(),
+                null,
+                fulfillment.getId(),
+                order.getId(),
+                order.getBuyerId(),
+                sellerId,
+                refundAmount,
+                reason,
+                List.copyOf(rejectedItems)
+        );
+        saveOutbox(rejectedEvent, order.getId().toString(), "order");
+
+        if (refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+            RefundRequestedEvent refundRequest = new RefundRequestedEvent(
+                    UUID.randomUUID(),
+                    "RefundRequested",
+                    1,
+                    now,
+                    "payment-request",
+                    order.getId().toString(),
+                    order.getId(),
+                    rejectedEventId,
+                    order.getId(),
+                    order.getBuyerId(),
+                    fulfillment.getId(),
+                    refundAmount,
+                    "USD",
+                    "refund-" + fulfillment.getId(),
+                    reason
+            );
+            saveOutbox(refundRequest, order.getId().toString(), "payment-request");
+        }
+
+        log.warn("Seller {} rejected fulfillment {} for order {}: refundAmount={} allInactive={}",
+                sellerId, fulfillment.getId(), order.getId(), refundAmount, allRejectedOrCancelled);
 
         return SellerFulfillmentResponse.fromEntity(fulfillment);
     }
@@ -136,7 +261,7 @@ public class SellerFulfillmentService {
 
         List<SellerFulfillmentEntity> siblings = fulfillmentRepository.findByOrderId(order.getId());
         boolean allShippedOrDelivered = siblings.stream()
-                .filter(f -> f.getStatus() != FulfillmentStatus.CANCELLED)
+                .filter(f -> !isInactive(f))
                 .allMatch(f -> f.getId().equals(fulfillment.getId())
                         || f.getStatus() == FulfillmentStatus.SHIPPED
                         || f.getStatus() == FulfillmentStatus.DELIVERED);
@@ -163,7 +288,7 @@ public class SellerFulfillmentService {
                 trackingNumber,
                 carrier
         );
-        saveOutbox(event, order.getId().toString());
+        saveOutbox(event, order.getId().toString(), "order");
 
         return SellerFulfillmentResponse.fromEntity(fulfillment);
     }
@@ -185,7 +310,7 @@ public class SellerFulfillmentService {
 
         List<SellerFulfillmentEntity> siblings = fulfillmentRepository.findByOrderId(order.getId());
         boolean allDelivered = siblings.stream()
-                .filter(f -> f.getStatus() != FulfillmentStatus.CANCELLED)
+                .filter(f -> !isInactive(f))
                 .allMatch(f -> f.getId().equals(fulfillment.getId())
                         || f.getStatus() == FulfillmentStatus.DELIVERED);
 
@@ -235,11 +360,11 @@ public class SellerFulfillmentService {
         streamService.emitStatusUpdate(order.getId(), nextStatus, reason);
     }
 
-    private void saveOutbox(DomainEvent event, String aggregateId) {
+    private void saveOutbox(DomainEvent event, String aggregateId, String aggregateType) {
         try {
             OutboxEventEntity outbox = new OutboxEventEntity(
                     event.eventId(),
-                    "order",
+                    aggregateType,
                     aggregateId,
                     event.eventType(),
                     objectMapper.writeValueAsString(event)
@@ -248,6 +373,36 @@ public class SellerFulfillmentService {
         } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox event: " + event.eventType(), e);
         }
+    }
+
+    private static OrderStatus resolveAggregateOrderStatus(List<SellerFulfillmentEntity> activeSiblings, OrderStatus currentStatus) {
+        boolean allDelivered = activeSiblings.stream().allMatch(f -> f.getStatus() == FulfillmentStatus.DELIVERED);
+        if (allDelivered) {
+            return OrderStatus.DELIVERED;
+        }
+        boolean allShippedOrDelivered = activeSiblings.stream()
+                .allMatch(f -> f.getStatus() == FulfillmentStatus.SHIPPED || f.getStatus() == FulfillmentStatus.DELIVERED);
+        if (allShippedOrDelivered) {
+            return OrderStatus.SHIPPED;
+        }
+        boolean anyShippedOrDelivered = activeSiblings.stream()
+                .anyMatch(f -> f.getStatus() == FulfillmentStatus.SHIPPED || f.getStatus() == FulfillmentStatus.DELIVERED);
+        if (anyShippedOrDelivered) {
+            return OrderStatus.PARTIALLY_SHIPPED;
+        }
+        boolean anyProcessing = activeSiblings.stream().anyMatch(f -> f.getStatus() == FulfillmentStatus.PROCESSING);
+        if (anyProcessing) {
+            return OrderStatus.PROCESSING;
+        }
+        return currentStatus;
+    }
+
+    private static boolean isInactive(SellerFulfillmentEntity fulfillment) {
+        return INACTIVE_FULFILLMENT_STATES.contains(fulfillment.getStatus());
+    }
+
+    private static String normalizeReason(String rawReason) {
+        return (rawReason != null && !rawReason.isBlank()) ? rawReason.trim() : "Rejected by seller";
     }
 
     private static String shortId(UUID id) {

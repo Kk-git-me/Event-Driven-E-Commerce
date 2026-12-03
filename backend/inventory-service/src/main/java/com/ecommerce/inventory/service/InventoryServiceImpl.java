@@ -6,7 +6,6 @@ import com.ecommerce.events.InventoryReleaseRequestedEvent;
 import com.ecommerce.events.InventoryReleasedEvent;
 import com.ecommerce.events.InventoryReservedEvent;
 import com.ecommerce.inventory.domain.*;
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.inventory.repository.*;
 import com.ecommerce.inventory.web.dto.AdjustStockRequest;
 import com.ecommerce.inventory.web.dto.InventoryResponse;
@@ -150,11 +149,7 @@ public class InventoryServiceImpl implements InventoryService {
                     failedProductIds
             );
             saveOutbox(rejectedEvent, orderId.toString(), "inventory");
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "inventory.reservation.failed",
-                    ObservabilityMdc.ORDER_ID, orderId.toString()))) {
-                log.warn("Inventory reservation failed for order {}: products {} unavailable", orderId, failedProductIds);
-            }
+            log.warn("Inventory reservation failed for order {}: products {} unavailable", orderId, failedProductIds);
             return false;
         }
 
@@ -197,11 +192,7 @@ public class InventoryServiceImpl implements InventoryService {
                 reservedPayload
         );
         saveOutbox(reservedEvent, orderId.toString(), "inventory");
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "inventory.reservation.succeeded",
-                ObservabilityMdc.ORDER_ID, orderId.toString()))) {
-            log.info("Inventory successfully reserved for order {}, reservation {}", orderId, reservationId);
-        }
+        log.info("Inventory successfully reserved for order {}, reservation {}", orderId, reservationId);
         return true;
     }
 

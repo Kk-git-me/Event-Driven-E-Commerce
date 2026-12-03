@@ -116,6 +116,8 @@ cd /var/My/java-project/backend/scripts
 ./docker_ctl.sh -all           # Bring up all containers + register Debezium & Kibana dashboards (keeps data)
 ./docker_ctl.sh -reset         # Stop Java services, down -v (wipe volumes & logs), up all, and re-init
 ./docker_ctl.sh -stop_all      # Stop all containers (preserves volumes)
+./docker_ctl.sh -stop_all -v   # Stop Java services, remove containers & volumes (down -v), stays stopped
+./docker_ctl.sh -down_all -v   # Same as -stop_all -v (use -down_all without -v to preserve volumes)
 ./docker_ctl.sh -restart_all   # Restart all containers
 ./docker_ctl.sh -restart_pg    # Restart postgres (also: kafka, kc, redis, kui, es, fb, kibana)
 ./docker_ctl.sh -stop_kibana   # Stop a single Docker container

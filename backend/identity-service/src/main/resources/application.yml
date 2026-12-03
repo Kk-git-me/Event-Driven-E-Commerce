@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: identity-service
+  profiles:
+    default: ${APP_ENV:local}
   threads:
     virtual:
       enabled: true
@@ -14,13 +16,13 @@ spring:
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     open-in-view: false
     properties:
       hibernate:
         format_sql: false
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: true
     baseline-version: 0
     locations: classpath:db/migration
@@ -83,3 +85,6 @@ observability:
   function-logging-enabled: ${FUNCTION_LOGGING_ENABLED:true}
   sql-duration-logging-enabled: ${SQL_DURATION_LOGGING_ENABLED:true}
   slow-sql-threshold-ms: ${SLOW_SQL_THRESHOLD_MS:200}
+  mdc-parameter-mappings:
+    userId: user.id
+    correlationId: correlation.id

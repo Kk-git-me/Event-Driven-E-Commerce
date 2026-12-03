@@ -34,12 +34,14 @@ CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_seller ON order_items (seller_id);
 
 CREATE TABLE IF NOT EXISTS seller_fulfillments (
-    id              UUID PRIMARY KEY,
-    order_id        UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    seller_id       UUID NOT NULL,
-    status          VARCHAR(30) NOT NULL DEFAULT 'PENDING',
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    id               UUID PRIMARY KEY,
+    order_id         UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    seller_id        UUID NOT NULL,
+    status           VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+    rejection_reason TEXT,
+    rejected_at      TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_fulfillments_seller ON seller_fulfillments (seller_id);

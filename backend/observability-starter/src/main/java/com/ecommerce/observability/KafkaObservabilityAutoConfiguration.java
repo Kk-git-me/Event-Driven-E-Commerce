@@ -79,8 +79,9 @@ public class KafkaObservabilityAutoConfiguration {
 
     @Bean
     public static BeanPostProcessor kafkaContainerFactoryObservabilityPostProcessor(ObjectProvider<Tracer> tracerProvider,
-                                                                                      ObjectProvider<ObjectMapper> mapperProvider) {
-        RecordInterceptor<Object, Object> interceptor = new KafkaMdcRecordInterceptor(tracerProvider, mapperProvider);
+                                                                                      ObjectProvider<ObjectMapper> mapperProvider,
+                                                                                      ObjectProvider<ObservabilityProperties> propertiesProvider) {
+        RecordInterceptor<Object, Object> interceptor = new KafkaMdcRecordInterceptor(tracerProvider, mapperProvider, propertiesProvider);
         RetryListener retryListener = new KafkaRetryObservabilityListener();
 
         return new BeanPostProcessor() {
@@ -104,13 +105,19 @@ public class KafkaObservabilityAutoConfiguration {
         private static final int MAX_TRACKED_RECORDS = 4096;
         private final Map<ConsumerRecord<Object, Object>, Long> recordStartNanos =
                 Collections.synchronizedMap(new IdentityHashMap<>());
+        private final Map<ConsumerRecord<Object, Object>, java.util.List<String>> extractedMdcKeys =
+                Collections.synchronizedMap(new IdentityHashMap<>());
         private final ObjectProvider<Tracer> tracerProvider;
         private final ObjectProvider<ObjectMapper> objectMapperProvider;
+        private final ObjectProvider<ObservabilityProperties> propertiesProvider;
         private volatile ObjectMapper fallbackMapper;
 
-        KafkaMdcRecordInterceptor(ObjectProvider<Tracer> tracerProvider, ObjectProvider<ObjectMapper> objectMapperProvider) {
+        KafkaMdcRecordInterceptor(ObjectProvider<Tracer> tracerProvider,
+                                  ObjectProvider<ObjectMapper> objectMapperProvider,
+                                  ObjectProvider<ObservabilityProperties> propertiesProvider) {
             this.tracerProvider = tracerProvider;
             this.objectMapperProvider = objectMapperProvider;
+            this.propertiesProvider = propertiesProvider;
         }
 
         @Override
@@ -118,6 +125,7 @@ public class KafkaObservabilityAutoConfiguration {
                                                         Consumer<Object, Object> consumer) {
             if (recordStartNanos.size() >= MAX_TRACKED_RECORDS) {
                 recordStartNanos.clear();
+                extractedMdcKeys.clear();
             }
             recordStartNanos.put(record, System.nanoTime());
             MDC.put(ObservabilityMdc.KAFKA_TOPIC, record.topic());
@@ -128,26 +136,24 @@ public class KafkaObservabilityAutoConfiguration {
             if (headerCorrelation == null) {
                 headerCorrelation = headerValue(record, ObservabilityMdc.HEADER_CORRELATION_ID);
             }
-            applySafePayloadMetadata(record.value(), headerCorrelation);
+            applySafePayloadMetadata(record, headerCorrelation);
             ObservabilityMdc.applyTraceparentIfMissing(headerValue(record, ObservabilityMdc.HEADER_TRACEPARENT));
             ObservabilityMdc.syncTraceContext(tracerProvider.getIfAvailable());
 
             if (log.isDebugEnabled()) {
                 try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("kafka.message.consumed")) {
                     if (ObservabilityMdc.isLogPayloads()) {
-                        log.debug("Consuming Kafka record: topic={} partition={} offset={} key={} eventType={} eventId={} orderId={} payload={}",
+                        log.debug("Consuming Kafka record: topic={} partition={} offset={} key={} eventType={} eventId={} payload={}",
                                 record.topic(), record.partition(), record.offset(),
                                 ObservabilityMdc.summarizeValue(record.key()),
                                 MDC.get(ObservabilityMdc.EVENT_TYPE),
                                 MDC.get(ObservabilityMdc.EVENT_ID),
-                                MDC.get(ObservabilityMdc.ORDER_ID),
                                 ObservabilityMdc.summarizeValue(record.value()));
                     } else {
-                        log.debug("Consuming Kafka record: topic={} partition={} offset={} eventType={} eventId={} orderId={}",
+                        log.debug("Consuming Kafka record: topic={} partition={} offset={} eventType={} eventId={}",
                                 record.topic(), record.partition(), record.offset(),
                                 MDC.get(ObservabilityMdc.EVENT_TYPE),
-                                MDC.get(ObservabilityMdc.EVENT_ID),
-                                MDC.get(ObservabilityMdc.ORDER_ID));
+                                MDC.get(ObservabilityMdc.EVENT_ID));
                     }
                 }
             }
@@ -159,11 +165,10 @@ public class KafkaObservabilityAutoConfiguration {
             Long start = recordStartNanos.get(record);
             if (start != null) {
                 try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withActionAndDuration("kafka.message.consumed", start)) {
-                    log.info("Kafka record processed: topic={} partition={} offset={} eventType={} eventId={} orderId={} durationMs={}",
+                    log.info("Kafka record processed: topic={} partition={} offset={} eventType={} eventId={} durationMs={}",
                             record.topic(), record.partition(), record.offset(),
                             MDC.get(ObservabilityMdc.EVENT_TYPE),
                             MDC.get(ObservabilityMdc.EVENT_ID),
-                            MDC.get(ObservabilityMdc.ORDER_ID),
                             MDC.get(ObservabilityMdc.DURATION_MS));
                 }
             }
@@ -175,11 +180,20 @@ public class KafkaObservabilityAutoConfiguration {
             long startNanos = start != null ? start : System.nanoTime();
             try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withActionAndDuration("kafka.message.processing.failed", startNanos)) {
                 if (!ObservabilityMdc.isExceptionLogged(exception)) {
-                    log.error("Kafka record processing failed: topic={} partition={} offset={} eventType={} eventId={}",
-                            record.topic(), record.partition(), record.offset(),
-                            MDC.get(ObservabilityMdc.EVENT_TYPE),
-                            MDC.get(ObservabilityMdc.EVENT_ID),
-                            exception);
+                    if (ObservabilityMdc.isLogPayloads()) {
+                        log.error("Kafka record processing failed: topic={} partition={} offset={} eventType={} eventId={} payload={}",
+                                record.topic(), record.partition(), record.offset(),
+                                MDC.get(ObservabilityMdc.EVENT_TYPE),
+                                MDC.get(ObservabilityMdc.EVENT_ID),
+                                ObservabilityMdc.summarizeValue(record.value()),
+                                exception);
+                    } else {
+                        log.error("Kafka record processing failed: topic={} partition={} offset={} eventType={} eventId={}",
+                                record.topic(), record.partition(), record.offset(),
+                                MDC.get(ObservabilityMdc.EVENT_TYPE),
+                                MDC.get(ObservabilityMdc.EVENT_ID),
+                                exception);
+                    }
                     ObservabilityMdc.markExceptionLogged(exception);
                 }
             }
@@ -188,6 +202,12 @@ public class KafkaObservabilityAutoConfiguration {
         @Override
         public void afterRecord(ConsumerRecord<Object, Object> record, Consumer<Object, Object> consumer) {
             recordStartNanos.remove(record);
+            java.util.List<String> dynamicKeys = extractedMdcKeys.remove(record);
+            if (dynamicKeys != null) {
+                for (String key : dynamicKeys) {
+                    MDC.remove(key);
+                }
+            }
             MDC.remove(ObservabilityMdc.KAFKA_TOPIC);
             MDC.remove(ObservabilityMdc.KAFKA_PARTITION);
             MDC.remove(ObservabilityMdc.KAFKA_OFFSET);
@@ -197,11 +217,11 @@ public class KafkaObservabilityAutoConfiguration {
             MDC.remove(ObservabilityMdc.SPAN_ID);
             MDC.remove(ObservabilityMdc.EVENT_ID);
             MDC.remove(ObservabilityMdc.EVENT_TYPE);
-            MDC.remove(ObservabilityMdc.ORDER_ID);
         }
 
-        private void applySafePayloadMetadata(Object value, String headerCorrelation) {
+        private void applySafePayloadMetadata(ConsumerRecord<Object, Object> record, String headerCorrelation) {
             String correlation = headerCorrelation;
+            Object value = record.value();
             if (value instanceof String jsonText && !jsonText.isBlank()) {
                 try {
                     ObjectMapper mapper = objectMapperProvider.getIfAvailable();
@@ -222,11 +242,23 @@ public class KafkaObservabilityAutoConfiguration {
                         if (root.hasNonNull("eventType")) {
                             MDC.put(ObservabilityMdc.EVENT_TYPE, root.get("eventType").asString());
                         }
-                        if (root.hasNonNull("orderId")) {
-                            MDC.put(ObservabilityMdc.ORDER_ID, root.get("orderId").asString());
-                        }
                         if (correlation == null && root.hasNonNull("correlationId")) {
                             correlation = root.get("correlationId").asString();
+                        }
+                        ObservabilityProperties props = propertiesProvider.getIfAvailable();
+                        Map<String, String> mappings = props != null ? props.getMdcParameterMappings() : Map.of();
+                        if (!mappings.isEmpty()) {
+                            java.util.List<String> added = new java.util.ArrayList<>();
+                            for (Map.Entry<String, String> entry : mappings.entrySet()) {
+                                JsonNode fieldNode = root.get(entry.getKey());
+                                if (fieldNode != null && !fieldNode.isNull() && fieldNode.isValueNode()) {
+                                    MDC.put(entry.getValue(), fieldNode.asString());
+                                    added.add(entry.getValue());
+                                }
+                            }
+                            if (!added.isEmpty()) {
+                                extractedMdcKeys.put(record, added);
+                            }
                         }
                     }
                 } catch (Exception ignored) {

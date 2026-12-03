@@ -1,0 +1,31 @@
+{
+  "name": "analytics-notification-sink",
+  "config": {
+    "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+    "tasks.max": "1",
+    "topics.regex": "analytics_cdc\\.notification_db\\.public\\..*",
+    "consumer.override.auto.offset.reset": "earliest",
+    "connection.url": "jdbc:postgresql://postgres:5432/analytics_db?currentSchema=notification_db&stringtype=unspecified",
+    "hibernate.default_schema": "notification_db",
+    "connection.username": "postgres",
+    "connection.password": "postgres",
+    "connection.pool.min_size": "1",
+    "connection.pool.max_size": "2",
+    "connection.pool.acquire_increment": "1",
+    "insert.mode": "upsert",
+    "primary.key.mode": "record_key",
+    "delete.enabled": "true",
+    "truncate.enabled": "true",
+    "schema.evolution": "basic",
+    "table.name.format": "notification_db.${topic}",
+    "quote.identifiers": "false",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true",
+    "transforms": "routeTopic",
+    "transforms.routeTopic.type": "org.apache.kafka.connect.transforms.RegexRouter",
+    "transforms.routeTopic.regex": "analytics_cdc\\.notification_db\\.public\\.(.+)",
+    "transforms.routeTopic.replacement": "$1"
+  }
+}

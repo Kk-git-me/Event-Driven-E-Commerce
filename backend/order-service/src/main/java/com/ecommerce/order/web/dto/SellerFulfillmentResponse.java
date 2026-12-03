@@ -19,7 +19,10 @@ public record SellerFulfillmentResponse(
         Instant createdAt,
         Instant updatedAt,
         OrderSummary order,
-        List<FulfillmentItemResponse> items
+        List<FulfillmentItemResponse> items,
+        String rejectionReason,
+        Instant rejectedAt
+        
 ) {
     public record OrderSummary(
             UUID id,
@@ -59,7 +62,9 @@ public record SellerFulfillmentResponse(
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
                 orderSummary,
-                itemResponses
+                itemResponses,
+                entity.getRejectionReason(),
+                entity.getRejectedAt()
         );
     }
 

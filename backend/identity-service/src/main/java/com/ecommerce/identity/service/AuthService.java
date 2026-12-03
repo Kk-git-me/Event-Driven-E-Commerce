@@ -6,14 +6,12 @@ import com.ecommerce.identity.repository.OAuthAccountRepository;
 import com.ecommerce.identity.repository.UserCredentialsRepository;
 import com.ecommerce.identity.repository.UserRepository;
 import com.ecommerce.identity.web.dto.*;
-import com.ecommerce.observability.ObservabilityMdc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -82,12 +80,7 @@ public class AuthService {
         );
         credentialsRepository.save(credentials);
 
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "auth.registered",
-                ObservabilityMdc.USER_ID, user.getId().toString(),
-                ObservabilityMdc.USER_ROLE, "ROLE_" + user.getUserType().name()))) {
-            log.info("Registered new account: userId={} userType={}", user.getId(), user.getUserType());
-        }
+        log.info("Registered new account: userId={} userType={}", user.getId(), user.getUserType());
 
         // 3. Issue tokens
         return createAuthResponse(user);
@@ -99,49 +92,27 @@ public class AuthService {
 
         UserEntity user = userRepository.findByUsername(normalizedUsername)
                 .orElseThrow(() -> {
-                    try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("auth.login.failed")) {
-                        log.warn("Login failed: unknown username");
-                    }
+                    log.warn("Login failed: unknown username");
                     return new BadCredentialsException("Invalid username or password");
                 });
 
         UserCredentialsEntity credentials = credentialsRepository.findByUserId(user.getId())
                 .orElseThrow(() -> {
-                    try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("auth.login.failed")) {
-                        log.warn("Login failed: credentials missing for userId={}", user.getId());
-                    }
+                    log.warn("Login failed: credentials missing for userId={}", user.getId());
                     return new BadCredentialsException("Invalid username or password");
                 });
 
         if (!passwordHashingService.matches(request.getPassword(), credentials.getPasswordHash())) {
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "auth.login.failed",
-                    ObservabilityMdc.USER_ID, user.getId().toString()))) {
-                log.warn("Login failed: invalid password for userId={}", user.getId());
-            }
+            log.warn("Login failed: invalid password for userId={}", user.getId());
             throw new BadCredentialsException("Invalid username or password");
         }
 
         if (user.getStatus() != UserStatus.ACTIVE) {
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "auth.login.failed",
-                    ObservabilityMdc.USER_ID, user.getId().toString()))) {
-                log.warn("Login blocked for userId={} status={}", user.getId(), user.getStatus());
-            }
+            log.warn("Login blocked for userId={} status={}", user.getId(), user.getStatus());
             throw new IllegalStateException("Account is " + user.getStatus());
         }
 
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                ObservabilityMdc.EVENT_ACTION, "auth.login.succeeded",
-                ObservabilityMdc.USER_ID, user.getId().toString(),
-                ObservabilityMdc.USER_ROLE, "ROLE_" + user.getUserType().name()))) {
-            if (!ObservabilityMdc.isRedactionEnabled()) {
-                log.info("Login succeeded: userId={} username={} email={} userType={}",
-                        user.getId(), user.getUsername(), user.getEmail(), user.getUserType());
-            } else {
-                log.info("Login succeeded: userId={} userType={}", user.getId(), user.getUserType());
-            }
-        }
+        log.info("Login succeeded: userId={} userType={}", user.getId(), user.getUserType());
 
         return createAuthResponse(user);
     }
@@ -163,9 +134,7 @@ public class AuthService {
     @Transactional
     public void logout(LogoutRequest request) {
         refreshTokenService.revokeRefreshToken(request.getRefreshToken());
-        try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withAction("auth.logout")) {
-            log.info("Refresh token revoked on logout");
-        }
+        log.info("Refresh token revoked on logout");
     }
 
     @Transactional

@@ -31,6 +31,8 @@ class OrderSagaOrchestratorTest {
     @Mock
     private OrderSagaRepository sagaRepository;
     @Mock
+    private SellerFulfillmentRepository fulfillmentRepository;
+    @Mock
     private OrderStatusHistoryRepository statusHistoryRepository;
     @Mock
     private OutboxEventRepository outboxRepository;
@@ -47,6 +49,7 @@ class OrderSagaOrchestratorTest {
         orchestrator = new OrderSagaOrchestrator(
                 orderRepository,
                 sagaRepository,
+                fulfillmentRepository,
                 statusHistoryRepository,
                 outboxRepository,
                 streamService,
@@ -58,7 +61,7 @@ class OrderSagaOrchestratorTest {
         saga = new OrderSagaEntity(UUID.randomUUID(), order, "INVENTORY_PENDING", "{}");
 
         when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
-        when(sagaRepository.findByOrderId(orderId)).thenReturn(Optional.of(saga));
+        lenient().when(sagaRepository.findByOrderId(orderId)).thenReturn(Optional.of(saga));
     }
 
     @Test
@@ -170,5 +173,169 @@ class OrderSagaOrchestratorTest {
         ArgumentCaptor<OutboxEventEntity> outboxCaptor = ArgumentCaptor.forClass(OutboxEventEntity.class);
         verify(outboxRepository).save(outboxCaptor.capture());
         assertEquals("InventoryReleaseRequested", outboxCaptor.getValue().getType());
+    }
+
+    @Test
+    @DisplayName("RefundCompleted should transition all-rejected order to REFUNDED and saga to COMPENSATED")
+    void testOnRefundCompletedAllRejectedTransitionsToRefunded() {
+        UUID fulfillmentId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+
+        order.setStatus(OrderStatus.REFUND_PENDING);
+        saga.setCurrentState("REFUND_PENDING");
+        SellerFulfillmentEntity rejected = new SellerFulfillmentEntity(
+                fulfillmentId, order, UUID.randomUUID(), FulfillmentStatus.REJECTED);
+        when(fulfillmentRepository.findByOrderId(orderId)).thenReturn(List.of(rejected));
+
+        RefundCompletedEvent event = new RefundCompletedEvent(
+                UUID.randomUUID(),
+                "RefundCompleted",
+                1,
+                Instant.now(),
+                "payment",
+                orderId.toString(),
+                orderId,
+                UUID.randomUUID(),
+                orderId,
+                fulfillmentId,
+                refundId,
+                paymentId,
+                "re_sb_12345",
+                new BigDecimal("150.00"),
+                "USD",
+                "Out of stock"
+        );
+
+        orchestrator.onRefundCompleted(event);
+
+        assertEquals(OrderStatus.REFUNDED, order.getStatus());
+        assertEquals("COMPENSATED", saga.getCurrentState());
+        verify(orderRepository).save(order);
+        verify(sagaRepository).save(saga);
+
+        ArgumentCaptor<OrderStatusHistoryEntity> historyCaptor = ArgumentCaptor.forClass(OrderStatusHistoryEntity.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals(OrderStatus.REFUND_PENDING.name(), historyCaptor.getValue().getFromStatus());
+        assertEquals(OrderStatus.REFUNDED.name(), historyCaptor.getValue().getToStatus());
+        assertTrue(historyCaptor.getValue().getReason().contains("re_sb_12345"));
+    }
+
+    @Test
+    @DisplayName("RefundCompleted should preserve active order status when sibling fulfillments remain active")
+    void testOnRefundCompletedPartialPreservesActiveSiblings() {
+        UUID rejectedFulfillmentId = UUID.randomUUID();
+        UUID activeFulfillmentId = UUID.randomUUID();
+
+        order.setStatus(OrderStatus.PARTIALLY_SHIPPED);
+        saga.setCurrentState("PARTIAL_COMPENSATING");
+        SellerFulfillmentEntity rejected = new SellerFulfillmentEntity(
+                rejectedFulfillmentId, order, UUID.randomUUID(), FulfillmentStatus.REJECTED);
+        SellerFulfillmentEntity activeShipped = new SellerFulfillmentEntity(
+                activeFulfillmentId, order, UUID.randomUUID(), FulfillmentStatus.SHIPPED);
+        when(fulfillmentRepository.findByOrderId(orderId)).thenReturn(List.of(rejected, activeShipped));
+
+        RefundCompletedEvent event = new RefundCompletedEvent(
+                UUID.randomUUID(),
+                "RefundCompleted",
+                1,
+                Instant.now(),
+                "payment",
+                orderId.toString(),
+                orderId,
+                UUID.randomUUID(),
+                orderId,
+                rejectedFulfillmentId,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "re_sb_partial",
+                new BigDecimal("50.00"),
+                "USD",
+                "Seller A rejected"
+        );
+
+        orchestrator.onRefundCompleted(event);
+
+        assertEquals(OrderStatus.PARTIALLY_SHIPPED, order.getStatus());
+        assertEquals("PARTIAL_COMPENSATED", saga.getCurrentState());
+        verify(orderRepository, never()).save(any());
+        verify(sagaRepository).save(saga);
+
+        ArgumentCaptor<OrderStatusHistoryEntity> historyCaptor = ArgumentCaptor.forClass(OrderStatusHistoryEntity.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals(OrderStatus.PARTIALLY_SHIPPED.name(), historyCaptor.getValue().getFromStatus());
+        assertEquals(OrderStatus.PARTIALLY_SHIPPED.name(), historyCaptor.getValue().getToStatus());
+        assertTrue(historyCaptor.getValue().getReason().contains("Partial refund completed"));
+    }
+
+    @Test
+    @DisplayName("RefundCompleted should be idempotent if order is already REFUNDED")
+    void testOnRefundCompletedIdempotentWhenAlreadyRefunded() {
+        order.setStatus(OrderStatus.REFUNDED);
+        saga.setCurrentState("COMPENSATED");
+        SellerFulfillmentEntity rejected = new SellerFulfillmentEntity(
+                UUID.randomUUID(), order, UUID.randomUUID(), FulfillmentStatus.REJECTED);
+        when(fulfillmentRepository.findByOrderId(orderId)).thenReturn(List.of(rejected));
+
+        RefundCompletedEvent event = new RefundCompletedEvent(
+                UUID.randomUUID(),
+                "RefundCompleted",
+                1,
+                Instant.now(),
+                "payment",
+                orderId.toString(),
+                orderId,
+                null,
+                orderId,
+                rejected.getId(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "re_sb_dup",
+                new BigDecimal("150.00"),
+                "USD",
+                "Duplicate"
+        );
+
+        orchestrator.onRefundCompleted(event);
+
+        verify(orderRepository, never()).save(any());
+        verify(statusHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("RefundFailed should update saga to REFUND_FAILED and keep order at REFUND_PENDING")
+    void testOnRefundFailedFlagsSagaAndAppendsHistory() {
+        UUID fulfillmentId = UUID.randomUUID();
+        order.setStatus(OrderStatus.REFUND_PENDING);
+        saga.setCurrentState("REFUND_PENDING");
+
+        RefundFailedEvent event = new RefundFailedEvent(
+                UUID.randomUUID(),
+                "RefundFailed",
+                1,
+                Instant.now(),
+                "payment",
+                orderId.toString(),
+                orderId,
+                UUID.randomUUID(),
+                orderId,
+                fulfillmentId,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new BigDecimal("150.00"),
+                "Gateway timeout during refund"
+        );
+
+        orchestrator.onRefundFailed(event);
+
+        assertEquals(OrderStatus.REFUND_PENDING, order.getStatus());
+        assertEquals("REFUND_FAILED", saga.getCurrentState());
+        verify(orderRepository, never()).save(any());
+        verify(sagaRepository).save(saga);
+
+        ArgumentCaptor<OrderStatusHistoryEntity> historyCaptor = ArgumentCaptor.forClass(OrderStatusHistoryEntity.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals(OrderStatus.REFUND_PENDING.name(), historyCaptor.getValue().getToStatus());
+        assertTrue(historyCaptor.getValue().getReason().contains("Gateway timeout during refund"));
     }
 }

@@ -2,15 +2,19 @@ package com.ecommerce.observability;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * Configuration switches for shared platform logging, method tracing, SQL instrumentation,
- * and environment-aware security/redaction visibility.
+ * generic MDC parameter enrichment, and environment-aware security/redaction visibility.
  */
 @ConfigurationProperties(prefix = "observability")
 public class ObservabilityProperties {
 
     private boolean enabled = true;
     private boolean functionLoggingEnabled = true;
+    private boolean operationActionEnabled = true;
     private boolean sqlDurationLoggingEnabled = true;
     private long slowSqlThresholdMs = 200L;
     private String serviceVersion = "0.0.1-SNAPSHOT";
@@ -25,6 +29,12 @@ public class ObservabilityProperties {
     private boolean logPayloads = true;
     private boolean logHeaders = true;
     private boolean logSqlWithBindings = true;
+
+    /**
+     * Generic parameter/property name -> MDC key mappings populated automatically by ExecutionLoggingAspect
+     * and Kafka observability without importing ObservabilityMdc in business code.
+     */
+    private Map<String, String> mdcParameterMappings = new LinkedHashMap<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -112,5 +122,21 @@ public class ObservabilityProperties {
 
     public void setLogSqlWithBindings(boolean logSqlWithBindings) {
         this.logSqlWithBindings = logSqlWithBindings;
+    }
+
+    public boolean isOperationActionEnabled() {
+        return operationActionEnabled;
+    }
+
+    public void setOperationActionEnabled(boolean operationActionEnabled) {
+        this.operationActionEnabled = operationActionEnabled;
+    }
+
+    public Map<String, String> getMdcParameterMappings() {
+        return mdcParameterMappings;
+    }
+
+    public void setMdcParameterMappings(Map<String, String> mdcParameterMappings) {
+        this.mdcParameterMappings = mdcParameterMappings != null ? mdcParameterMappings : new LinkedHashMap<>();
     }
 }

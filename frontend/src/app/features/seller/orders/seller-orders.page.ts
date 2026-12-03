@@ -189,6 +189,17 @@ const FULFILLABLE_ORDER_STATUSES = new Set([
                     <svg lucideCheckCircle2 class="h-4 w-4"></svg>
                     Accept Fulfillment
                   </app-button>
+                  <div class="h-3"></div>
+                  <app-button
+                    variant="destructive"
+                    size="sm"
+                    [fullWidth]="true"
+                    [loading]="mutating()"
+                    (click)="acceptSelected(detail)"
+                  >
+                    <svg lucideCheckCircle2 class="h-4 w-4"></svg>
+                    Reject Fulfillment
+                  </app-button>
                 } @else {
                   <p class="rounded-lg bg-surface-muted p-3 text-xs text-ink-muted">
                     Waiting for order payment confirmation before fulfillment can be accepted

@@ -39,7 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "observability.environment=test",
                 "logging.level.com.ecommerce=DEBUG",
                 "logging.level.org.hibernate.SQL=DEBUG",
-                "spring.jpa.hibernate.ddl-auto=create-drop"
+                "spring.jpa.hibernate.ddl-auto=create-drop",
+                "observability.mdc-parameter-mappings.id=order.id"
         }
 )
 class ObservabilityStarterTests {
@@ -128,7 +129,7 @@ class ObservabilityStarterTests {
                 "password", "hunter2",
                 "uploadUrl", "https://s3.amazonaws.com/bucket/key?X-Amz-Signature=deadbeef",
                 ObservabilityMdc.ORDER_ID, "order-abc-123"))) {
-            logger.info("Auth header Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig and url https://s3.test?X-Amz-Signature=secret123");
+            logger.info("Auth header Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig email buyer@example.com and url https://s3.test?X-Amz-Signature=secret123");
         }
 
         Path logFile = tempLogDir.resolve("observability-test-service.log");
@@ -221,8 +222,27 @@ class ObservabilityStarterTests {
         assertThat(fullDump).doesNotContain("eyJhbGciOiJIUzI1NiJ9");
         assertThat(fullDump).doesNotContain("deadbeef");
         assertThat(fullDump).doesNotContain("secret123");
+        assertThat(fullDump).doesNotContain("buyer@example.com");
+        assertThat(fullDump).contains("b***@example.com");
         assertThat(fullDump).doesNotContain("secret-item-name");
         assertThat(fullDump).doesNotContain("temp-crud-secret");
         assertThat(fullDump).doesNotContain("updated-secret-value");
+
+        // 7. Generic config-driven MDC parameter mapping bound order.id automatically during updateAndDeleteExercise
+        assertThat(events).anySatisfy(n -> {
+            assertThat(n.path("log").path("logger").asString("")).isEqualTo("org.hibernate.SQL");
+            assertThat(n.path("message").asString("").toLowerCase()).contains("update test_items");
+            assertThat(n.path("order").path("id").asString("")).isEqualTo(crudId.toString());
+        });
+    }
+
+    @Test
+    void derivesGenericOperationActionFromClassAndMethodNames() {
+        assertThat(ExecutionLoggingAspect.deriveOperationAction("SellerFulfillmentService", "rejectFulfillment"))
+                .isEqualTo("seller_fulfillment.reject_fulfillment");
+        assertThat(ExecutionLoggingAspect.deriveOperationAction("OrderSagaOrchestrator", "onPaymentCompleted"))
+                .isEqualTo("order_saga.on_payment_completed");
+        assertThat(ExecutionLoggingAspect.deriveOperationAction("InventoryServiceImpl", "reserveStock"))
+                .isEqualTo("inventory.reserve_stock");
     }
 }

@@ -6,7 +6,6 @@ import com.ecommerce.inventory.domain.ProcessedEventEntity;
 import com.ecommerce.inventory.repository.ProcessedEventRepository;
 import com.ecommerce.inventory.service.InventoryService;
 import com.ecommerce.inventory.web.dto.ReservationItemRequest;
-import com.ecommerce.observability.ObservabilityMdc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -78,7 +77,7 @@ public class OrderCreatedEventListener {
                         reservationItems
                 );
                 processedEventRepository.save(new ProcessedEventEntity(eventId, HANDLER_NAME, Instant.now()));
-            } else if ("InventoryReleaseRequested".equals(eventType)) {
+            } else if ("InventoryReleaseRequested".equals(eventType) || "FulfillmentRejected".equals(eventType)) {
                 InventoryReleaseRequestedEvent event = objectMapper.treeToValue(root, InventoryReleaseRequestedEvent.class);
                 log.info("Processing InventoryReleaseRequestedEvent for orderId: {}", event.orderId());
                 inventoryService.releaseInventory(
@@ -96,13 +95,6 @@ public class OrderCreatedEventListener {
                 ack.acknowledge();
             }
         } catch (Exception e) {
-            if (ObservabilityMdc.isLogPayloads()) {
-                log.error("Failed to process OrderCreated event payload={}", payloadJson, e);
-            } else {
-                log.error("Failed to process OrderCreated event payloadLength={}",
-                        payloadJson != null ? payloadJson.length() : 0, e);
-            }
-            ObservabilityMdc.markExceptionLogged(e);
             throw new RuntimeException("Error processing OrderCreatedEvent, triggering retry/DLQ", e);
         }
     }

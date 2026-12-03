@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: payment-service
+  profiles:
+    default: ${APP_ENV:local}
   threads:
     virtual:
       enabled: true
@@ -16,14 +18,14 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     properties:
       hibernate:
         format_sql: false
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: true
     baseline-version: 0
     locations: classpath:db/migration
@@ -78,3 +80,10 @@ observability:
   function-logging-enabled: ${FUNCTION_LOGGING_ENABLED:true}
   sql-duration-logging-enabled: ${SQL_DURATION_LOGGING_ENABLED:true}
   slow-sql-threshold-ms: ${SLOW_SQL_THRESHOLD_MS:200}
+  mdc-parameter-mappings:
+    orderId: order.id
+    paymentId: payment.id
+    eventId: event.id
+    correlationId: correlation.id
+    buyerId: user.id
+    userId: user.id

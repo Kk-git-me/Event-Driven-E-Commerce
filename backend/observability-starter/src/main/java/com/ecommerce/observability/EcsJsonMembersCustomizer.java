@@ -32,6 +32,8 @@ public class EcsJsonMembersCustomizer implements StructuredLoggingJsonMembersCus
             Pattern.compile("\\b(AKIA|ASIA)[0-9A-Z]{16}\\b");
     private static final Pattern KV_SECRET_PATTERN =
             Pattern.compile("(?i)\\b(password|passwd|secret|token|authorization|uploadUrl)\\s*[=:]\\s*[^,\\s\"'}]+");
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("\\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})\\b");
 
     private final boolean redactionEnabled;
 
@@ -74,6 +76,7 @@ public class EcsJsonMembersCustomizer implements StructuredLoggingJsonMembersCus
         sanitized = AWS_QUERY_SECRET_PATTERN.matcher(sanitized).replaceAll("$1=[REDACTED]");
         sanitized = AWS_KEY_PATTERN.matcher(sanitized).replaceAll("[REDACTED_AWS_KEY]");
         sanitized = KV_SECRET_PATTERN.matcher(sanitized).replaceAll("$1=[REDACTED]");
+        sanitized = EMAIL_PATTERN.matcher(sanitized).replaceAll("$1***$2");
         return sanitized;
     }
 }

@@ -46,3 +46,8 @@ observability:
   service-version: ${SERVICE_VERSION:0.0.1-SNAPSHOT}
   environment: ${APP_ENV:local}
   function-logging-enabled: ${FUNCTION_LOGGING_ENABLED:true}
+  mdc-parameter-mappings:
+    productId: product.id
+    buyerId: user.id
+    userId: user.id
+    correlationId: correlation.id

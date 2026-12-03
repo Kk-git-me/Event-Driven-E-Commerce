@@ -63,7 +63,9 @@ Flags:
   -all                    Bring up all Docker services and register Debezium connectors & Kibana dashboards (keeps data)
   -all -v | -reset        Stop Java apps, down -v (DELETE ALL VOLUMES & logs), up all services, and re-init Debezium + Kibana
   -stop_all               Stop all Docker containers (preserves volumes/data)
+  -stop_all -v            Stop Java apps, down -v (remove containers & DELETE ALL VOLUMES & logs, stays stopped)
   -down_all               Stop and remove all Docker containers/network (preserves volumes/data)
+  -down_all -v            Stop Java apps, down -v (remove containers, network & DELETE ALL VOLUMES & logs, stays stopped)
   -restart_all            Restart all Docker containers (keeps data)
   -status                 Show Docker container status and Debezium connector status
   -restart_<svc>          Restart a specific Docker service (e.g. -restart_pg, -restart_kafka, -restart_es, -restart_kibana)
@@ -78,6 +80,8 @@ Examples:
   ./docker_ctl.sh -reset
   ./docker_ctl.sh -all -v
   ./docker_ctl.sh -stop_all
+  ./docker_ctl.sh -stop_all -v
+  ./docker_ctl.sh -down_all -v
   ./docker_ctl.sh -restart_all
   ./docker_ctl.sh -restart_pg
   ./docker_ctl.sh restart_kafka
@@ -99,18 +103,22 @@ init_connectors_and_dashboards() {
   fi
 }
 
+wipe_stack_and_volumes() {
+  echo "[RESET] Stopping backend Java services if running..."
+  if [ -x "${SCRIPT_DIR}/stop_all.sh" ]; then
+    "${SCRIPT_DIR}/stop_all.sh" || true
+  fi
+  echo "[RESET] Bringing down Docker stack and deleting ALL volumes..."
+  dc down -v --remove-orphans
+  echo "[RESET] Clearing local service log files in ${LOG_DIR}..."
+  rm -f "${LOG_DIR}"/*.log "${LOG_DIR}"/*.log.*.gz 2>/dev/null || true
+  rm -rf "${LOG_DIR}/.pids" 2>/dev/null || true
+}
+
 do_up_all() {
   local clean="${1:-false}"
   if [ "${clean}" = "true" ]; then
-    echo "[RESET] Stopping backend Java services if running..."
-    if [ -x "${SCRIPT_DIR}/stop_all.sh" ]; then
-      "${SCRIPT_DIR}/stop_all.sh" || true
-    fi
-    echo "[RESET] Bringing down Docker stack and deleting ALL volumes..."
-    dc down -v --remove-orphans
-    echo "[RESET] Clearing local service log files in ${LOG_DIR}..."
-    rm -f "${LOG_DIR}"/*.log "${LOG_DIR}"/*.log.*.gz 2>/dev/null || true
-    rm -rf "${LOG_DIR}/.pids" 2>/dev/null || true
+    wipe_stack_and_volumes
   fi
 
   echo "[UP] Starting all Docker Compose services..."
@@ -121,12 +129,22 @@ do_up_all() {
 }
 
 do_stop_all() {
+  local clean="${1:-false}"
+  if [ "${clean}" = "true" ]; then
+    wipe_stack_and_volumes
+    return 0
+  fi
   echo "[STOP] Stopping all Docker services..."
   dc stop
   dc ps
 }
 
 do_down_all() {
+  local clean="${1:-false}"
+  if [ "${clean}" = "true" ]; then
+    wipe_stack_and_volumes
+    return 0
+  fi
   echo "[DOWN] Stopping and removing Docker containers (volumes preserved)..."
   dc down --remove-orphans
 }
@@ -245,8 +263,8 @@ done
 
 case "${ACTION}" in
   up_all) do_up_all "${CLEAN_VOLUMES}" ;;
-  stop_all) do_stop_all ;;
-  down_all) do_down_all ;;
+  stop_all) do_stop_all "${CLEAN_VOLUMES}" ;;
+  down_all) do_down_all "${CLEAN_VOLUMES}" ;;
   restart_all) do_restart_all ;;
   status) do_status ;;
   single_restart) do_single_action "restart" "${TARGET}" ;;

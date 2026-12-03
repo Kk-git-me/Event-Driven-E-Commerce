@@ -1,7 +1,6 @@
 package com.ecommerce.order.service;
 
 import com.ecommerce.events.OrderCreatedEvent;
-import com.ecommerce.observability.ObservabilityMdc;
 import com.ecommerce.order.domain.*;
 import com.ecommerce.order.repository.*;
 import com.ecommerce.order.web.dto.CreateOrderRequest;
@@ -165,18 +164,9 @@ public class OrderService {
                     payloadJson
             );
             outboxEventRepository.save(outboxEvent);
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "order.created",
-                    ObservabilityMdc.ORDER_ID, orderId.toString(),
-                    ObservabilityMdc.EVENT_ID, event.eventId().toString()))) {
-                log.info("Order created: orderId={} buyerId={} itemCount={} totalAmount={}",
-                        orderId, buyerId, orderItems.size(), total);
-            }
-            try (ObservabilityMdc.Scope ignored = ObservabilityMdc.withFields(Map.of(
-                    ObservabilityMdc.EVENT_ACTION, "order.saga.started",
-                    ObservabilityMdc.ORDER_ID, orderId.toString()))) {
-                log.info("Order Saga started: orderId={} state=PENDING_INVENTORY_RESERVATION", orderId);
-            }
+            log.info("Order created: orderId={} buyerId={} itemCount={} totalAmount={}",
+                    orderId, buyerId, orderItems.size(), total);
+            log.info("Order Saga started: orderId={} state=PENDING_INVENTORY_RESERVATION", orderId);
         } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize OrderCreated event", e);
         }

@@ -14,6 +14,18 @@ CONNECTORS=(
     "order-outbox-connector"
     "inventory-outbox-connector"
     "payment-outbox-connector"
+    "analytics-identity-source"
+    "analytics-product-source"
+    "analytics-order-source"
+    "analytics-inventory-source"
+    "analytics-payment-source"
+    "analytics-notification-source"
+    "analytics-identity-sink"
+    "analytics-product-sink"
+    "analytics-order-sink"
+    "analytics-inventory-sink"
+    "analytics-payment-sink"
+    "analytics-notification-sink"
 )
 
 for name in "${CONNECTORS[@]}"; do
